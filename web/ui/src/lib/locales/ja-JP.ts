@@ -78,6 +78,8 @@ export const jaJP: Record<string, string> = {
   'Allow transcoding': 'トランスコードを許可',
   'Metadata': 'メタデータ',
   'Metadata language': 'メタデータ言語',
+  'Include adult titles in TMDB search': 'TMDB 検索に成人向け作品を含める',
+  'Lets name search return 18+ titles so they can be matched and flagged. Off keeps them out of searches that rely on a title match.': 'タイトル検索で 18+ 作品も返すようにし、照合・フラグ付けできるようにします。オフの場合、タイトル一致に頼る検索結果には表示されません。',
   'Fullscreen': '全画面',
   'Search all libraries': 'ライブラリ全体を検索',
   'All': 'すべて',

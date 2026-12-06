@@ -97,7 +97,7 @@ func TestEnrichMovieAndInheritSeriesArt(t *testing.T) {
 	movie := &model.Item{ID: "matrix", Type: model.TypeMovie, Name: "The Matrix", Year: 1999, LibraryID: "lib"}
 	demo := &model.Item{ID: "demo", Type: model.TypeMovie, Name: "Demo", Demo: true, LibraryID: "lib"}
 
-	e := New("key", "zh-CN")
+	e := New("key", "zh-CN", false)
 	e.BaseURL = server.URL
 	e.ImageBase = server.URL + "/img"
 	if err := e.Enrich(context.Background(), []*model.Item{movie, series, season, episode, demo}); err != nil {
@@ -158,7 +158,7 @@ func TestNoConfidentMatch(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"genres": []any{}})
 	}))
 	defer server.Close()
-	e := New("key", "zh-CN")
+	e := New("key", "zh-CN", false)
 	e.BaseURL = server.URL
 	it := &model.Item{ID: "x", Type: model.TypeMovie, Name: "My Movie", Year: 1999}
 	if err := e.Enrich(context.Background(), []*model.Item{it}); err != nil {
@@ -213,7 +213,7 @@ func TestRomanizedFolderFallsBackToEnglish(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	e := New("key", "zh-CN")
+	e := New("key", "zh-CN", false)
 	e.BaseURL = server.URL
 	e.ImageBase = server.URL + "/img"
 
@@ -261,7 +261,7 @@ func TestEnrichSkipsAlreadyEnriched(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	e := New("key", "zh-CN")
+	e := New("key", "zh-CN", false)
 	e.BaseURL = server.URL
 	e.ImageBase = server.URL + "/img"
 	item := &model.Item{ID: "m", Type: model.TypeMovie, Name: "Film", Year: 2020}
@@ -312,7 +312,7 @@ func TestLookupUsesStoredIDs(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	e := New("key", "zh-CN")
+	e := New("key", "zh-CN", false)
 	e.BaseURL = server.URL
 	e.ImageBase = server.URL + "/img"
 
@@ -371,7 +371,7 @@ func TestDetailsReadsIMDBAndCertification(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	e := New("key", "zh-CN")
+	e := New("key", "zh-CN", false)
 	e.BaseURL = server.URL
 	e.ImageBase = server.URL + "/img"
 	item := &model.Item{ID: "a", Type: model.TypeMovie, Name: "The Matrix", LibraryID: "lib", TMDBID: 603}

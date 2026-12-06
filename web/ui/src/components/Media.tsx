@@ -70,6 +70,7 @@ export function PosterCard({ item, wide = false }: CardProps) {
         )}
         <div className="art-vignette" />
         <div className="art-badges">
+          {item.Adult && <span className="badge adult">18+</span>}
           {item.CommunityRating ? (
             <span className="badge rating">
               <IconStar size={11} /> {formatRating(item.CommunityRating)}

@@ -78,6 +78,8 @@ export const zhTW: Record<string, string> = {
   'Allow transcoding': '允許轉碼',
   'Metadata': '中繼資料',
   'Metadata language': '中繼資料語言',
+  'Include adult titles in TMDB search': '在 TMDB 搜尋中包含成人內容',
+  'Lets name search return 18+ titles so they can be matched and flagged. Off keeps them out of searches that rely on a title match.': '讓依片名搜尋也能傳回 18+ 項目，以便比對並標記；關閉時這類標題不會出現在依賴名稱比對的搜尋結果中。',
   'Fullscreen': '全螢幕',
   'Search all libraries': '全庫搜尋',
   'All': '全部',

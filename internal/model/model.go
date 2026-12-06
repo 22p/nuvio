@@ -73,6 +73,7 @@ type Item struct {
 	IMDBID           string `json:"imdbId,omitempty"`
 	TMDBVersion      int    `json:"tmdbVersion,omitempty"`
 	MetadataSource   string `json:"metadataSource,omitempty"`
+	Adult            bool   `json:"adult,omitempty"`
 	ExtraType        string `json:"extraType,omitempty"`
 	MetadataLanguage string `json:"metadataLanguage,omitempty"`
 }
@@ -189,6 +190,9 @@ type ServerSettings struct {
 	FFprobePath      string `json:"ffprobePath,omitempty"`
 	TMDBAPIKey       string `json:"tmdbApiKey,omitempty"`
 	MetadataLanguage string `json:"metadataLanguage,omitempty"`
+	// IncludeAdult lets TMDb search return adult titles so they can be matched
+	// and flagged. Details lookups read the adult field regardless.
+	IncludeAdult bool `json:"includeAdult,omitempty"`
 
 	// AI is optional and off by default. The base URL is an OpenAI-compatible
 	// endpoint, prefilled with DeepSeek's.

@@ -77,7 +77,7 @@ func (a *API) handleAILists(w http.ResponseWriter, r *http.Request) {
 		items := []itemDTO{}
 		for _, id := range saved.ItemIDs {
 			it, ok := a.Catalog.Get(normalizeID(id))
-			if !ok || !canSeeItem(u, it) {
+			if !ok || it.Adult || !canSeeItem(u, it) {
 				continue
 			}
 			items = append(items, a.buildItem(it, uv, false, ""))

@@ -78,6 +78,8 @@ export const koKR: Record<string, string> = {
   'Allow transcoding': '트랜스코딩 허용',
   'Metadata': '메타데이터',
   'Metadata language': '메타데이터 언어',
+  'Include adult titles in TMDB search': 'TMDB 검색에 성인 콘텐츠 포함',
+  'Lets name search return 18+ titles so they can be matched and flagged. Off keeps them out of searches that rely on a title match.': '제목 검색에서도 18+ 항목을 반환해 매칭·표시할 수 있게 합니다. 끄면 제목 일치에 의존하는 검색 결과에 나타나지 않습니다.',
   'Fullscreen': '전체 화면',
   'Search all libraries': '라이브러리 전체 검색',
   'All': '모두',

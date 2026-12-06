@@ -509,6 +509,7 @@ function AdminSection({ onConfigChange }: { onConfigChange: () => Promise<unknow
   const [ffprobePath, setFfprobePath] = useState('')
   const [tmdbApiKey, setTmdbApiKey] = useState('')
   const [metadataLanguage, setMetadataLanguage] = useState('zh-CN')
+  const [includeAdult, setIncludeAdult] = useState(false)
   const [scanning, setScanning] = useState(false)
 
   const [unmatched, setUnmatched] = useState<UnmatchedItem[]>([])
@@ -555,6 +556,7 @@ function AdminSection({ onConfigChange }: { onConfigChange: () => Promise<unknow
       setFfprobePath(data.settings.ffprobePath || '')
       setTmdbApiKey(data.settings.tmdbApiKey || '')
       setMetadataLanguage(data.settings.metadataLanguage || 'zh-CN')
+      setIncludeAdult(Boolean(data.settings.includeAdult))
       setAIEnabled(Boolean(data.settings.aiEnabled))
       setAIBaseUrl(data.settings.aiBaseUrl || 'https://api.deepseek.com/v1')
       setAIApiKey(data.settings.aiApiKey || '')
@@ -620,7 +622,7 @@ function AdminSection({ onConfigChange }: { onConfigChange: () => Promise<unknow
             ffprobePath,
           }
         : section === 'metadata'
-          ? { tmdbApiKey, metadataLanguage }
+          ? { tmdbApiKey, metadataLanguage, includeAdult }
           : section === 'ai'
             ? { aiEnabled, aiBaseUrl, aiApiKey, aiModel, aiTargetLanguage }
             : { aiSearchEnabled, aiEmbeddingUrl, aiEmbeddingKey, aiEmbeddingModel, aiEmbeddingFormat }
@@ -1021,6 +1023,13 @@ function AdminSection({ onConfigChange }: { onConfigChange: () => Promise<unknow
             </span>
           </div>
           <p className="setting-hint" style={{ marginBottom: 14 }}>{t("With a TMDB API key, rescanning fills in posters, overviews, ratings and genres. Local artwork takes priority.")}</p>
+          <div className="setting-row">
+            <div>
+              <div className="setting-label">{t("Include adult titles in TMDB search")}</div>
+              <div className="setting-hint">{t("Lets name search return 18+ titles so they can be matched and flagged. Off keeps them out of searches that rely on a title match.")}</div>
+            </div>
+            <Switch checked={includeAdult} onChange={setIncludeAdult} />
+          </div>
           <div className="form-grid-3">
             <label className="field">
               <span>TMDB API Key</span>

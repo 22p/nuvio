@@ -253,6 +253,7 @@ export function DetailPage() {
               </span>
             ) : null}
             {item.OfficialRating ? <span className="pill">{item.OfficialRating}</span> : null}
+            {item.Adult ? <span className="pill adult-pill">18+</span> : null}
             {item.RunTimeTicks ? <span>{formatRuntime(item.RunTimeTicks)}</span> : null}
             {isSeries && seasons.length > 0 ? <span>{seasons.length}{' '}{t("Season")}</span> : null}
             {isEpisode && (

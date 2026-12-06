@@ -148,6 +148,12 @@ img {
   letter-spacing: 0.04em;
 }
 
+.adult-pill {
+  color: #ff9b9b;
+  border-color: rgba(255, 82, 82, 0.5);
+  background: rgba(150, 32, 32, 0.28);
+}
+
 .demo-pill {
   border-color: rgba(155, 123, 255, 0.45);
   color: #cabdff;
@@ -771,6 +777,11 @@ img {
 .badge.code {
   margin-left: auto;
   color: rgba(255, 255, 255, 0.72);
+}
+.badge.adult {
+  color: #ff9b9b;
+  border-color: rgba(255, 82, 82, 0.55);
+  background: rgba(150, 32, 32, 0.62);
 }
 .art-play {
   position: absolute;

@@ -37,11 +37,11 @@ export function HomePage() {
         if (!alive) return
         const r = results[0] as { Items: JFItem[] }
         const n = results[1] as { Items: JFItem[] }
-        setResume(r.Items || [])
-        setNextUp(n.Items || [])
+        setResume((r.Items || []).filter((i) => !i.Adult))
+        setNextUp((n.Items || []).filter((i) => !i.Adult))
         const map: Record<string, JFItem[]> = {}
         views.forEach((v, i) => {
-          map[v.Id] = (results[i + 2] as JFItem[]) || []
+          map[v.Id] = ((results[i + 2] as JFItem[]) || []).filter((it) => !it.Adult)
         })
         setLatestByView(map)
         setError('')
@@ -62,7 +62,12 @@ export function HomePage() {
     let alive = true
     getAILists(session.user.Id)
       .then((lists) => {
-        if (alive) setAILists((lists || []).filter((l) => (l.items?.length || 0) >= 2))
+        if (alive) {
+          const visible = (lists || [])
+            .map((l) => ({ ...l, items: (l.items || []).filter((i) => !i.Adult) }))
+            .filter((l) => l.items.length >= 2)
+          setAILists(visible)
+        }
       })
       .catch(() => {})
     return () => {

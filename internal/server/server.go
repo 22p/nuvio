@@ -417,7 +417,7 @@ func (s *Server) runScan(full bool) {
 		tmdbKey = os.Getenv("NUVIO_TMDB_API_KEY")
 	}
 	if tmdbKey != "" {
-		enricher := metadata.New(tmdbKey, settings.MetadataLanguage)
+		enricher := metadata.New(tmdbKey, settings.MetadataLanguage, settings.IncludeAdult)
 		if err := enricher.Enrich(context.Background(), kept); err != nil {
 			log.Printf("TMDb metadata enrichment failed: %v", err)
 			errs = append(errs, "TMDb metadata: "+err.Error())
@@ -729,7 +729,7 @@ func (s *Server) aiListPrompt() (string, []string) {
 	entries := make([][]any, 0, 300)
 	ids := make([]string, 0, 300)
 	for _, it := range s.Catalog.All() {
-		if it.Demo || (it.Type != model.TypeMovie && it.Type != model.TypeSeries) {
+		if it.Demo || it.Adult || (it.Type != model.TypeMovie && it.Type != model.TypeSeries) {
 			continue
 		}
 		genres := it.Genres
@@ -829,7 +829,7 @@ func (s *Server) metadataEnricher() *metadata.Enricher {
 	if key == "" {
 		return nil
 	}
-	return metadata.New(key, settings.MetadataLanguage)
+	return metadata.New(key, settings.MetadataLanguage, settings.IncludeAdult)
 }
 
 // handleMetadataUnmatched lists movies and series that no TMDb entry was
@@ -1184,6 +1184,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		FFprobePath       *string `json:"ffprobePath"`
 		TMDBAPIKey        *string `json:"tmdbApiKey"`
 		MetadataLanguage  *string `json:"metadataLanguage"`
+		IncludeAdult      *bool   `json:"includeAdult"`
 		AIEnabled         *bool   `json:"aiEnabled"`
 		AIBaseURL         *string `json:"aiBaseUrl"`
 		AIAPIKey          *string `json:"aiApiKey"`
@@ -1299,6 +1300,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if body.MetadataLanguage != nil && strings.TrimSpace(*body.MetadataLanguage) != "" {
 			st.MetadataLanguage = strings.TrimSpace(*body.MetadataLanguage)
 		}
+		if body.IncludeAdult != nil {
+			st.IncludeAdult = *body.IncludeAdult
+		}
 		if body.AIEnabled != nil {
 			st.AIEnabled = *body.AIEnabled
 		}
@@ -1351,7 +1355,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	} else if !oldSettings.AISearchEnabled && settings.AISearchEnabled {
 		go s.StartEmbeddingIndex(false)
 	}
-	metadataChanged := oldSettings.TMDBAPIKey != settings.TMDBAPIKey || oldSettings.MetadataLanguage != settings.MetadataLanguage
+	metadataChanged := oldSettings.TMDBAPIKey != settings.TMDBAPIKey ||
+		oldSettings.MetadataLanguage != settings.MetadataLanguage ||
+		oldSettings.IncludeAdult != settings.IncludeAdult
 	if ffprobe != oldProbe {
 		// Probe results were produced by another binary; do not reuse them.
 		go s.StartScanFull()

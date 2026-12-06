@@ -22,7 +22,7 @@ import (
 
 // metadataVersion marks items enriched with the current field set. Bump it
 // when a new TMDb field is added so existing libraries refresh once.
-const metadataVersion = 4
+const metadataVersion = 5
 
 // minMatchScore is the confidence a candidate needs before it is applied.
 // A year match alone (3) is not enough, and a partial name plus a year (5) is.
@@ -37,6 +37,11 @@ type Enricher struct {
 	ImageBase string
 	HTTP      *http.Client
 
+	// IncludeAdult lets TMDb search return 18+ titles so they can be matched
+	// and flagged. It has no effect on details lookups, which always report
+	// the adult field.
+	IncludeAdult bool
+
 	mu          sync.Mutex
 	genres      map[string]map[int]string
 	disabled    bool
@@ -44,17 +49,18 @@ type Enricher struct {
 }
 
 // New creates an enricher. language defaults to zh-CN.
-func New(apiKey, language string) *Enricher {
+func New(apiKey, language string, includeAdult bool) *Enricher {
 	if language == "" {
 		language = "zh-CN"
 	}
 	return &Enricher{
-		APIKey:    strings.TrimSpace(apiKey),
-		Language:  language,
-		BaseURL:   "https://api.themoviedb.org/3",
-		ImageBase: "https://image.tmdb.org/t/p",
-		HTTP:      &http.Client{Timeout: 15 * time.Second},
-		genres:    map[string]map[int]string{},
+		APIKey:       strings.TrimSpace(apiKey),
+		Language:     language,
+		IncludeAdult: includeAdult,
+		BaseURL:      "https://api.themoviedb.org/3",
+		ImageBase:    "https://image.tmdb.org/t/p",
+		HTTP:         &http.Client{Timeout: 15 * time.Second},
+		genres:       map[string]map[int]string{},
 	}
 }
 
@@ -75,6 +81,7 @@ type searchResult struct {
 	GenreIDs      []int   `json:"genre_ids"`
 	IMDBID        string
 	Certification string
+	Adult         bool `json:"adult"`
 }
 
 type searchResponse struct {
@@ -158,7 +165,7 @@ func (e *Enricher) Search(ctx context.Context, query string) ([]Candidate, error
 		q.Set("api_key", e.APIKey)
 		q.Set("language", e.Language)
 		q.Set("query", query)
-		q.Set("include_adult", "false")
+		q.Set("include_adult", e.adultParam())
 		var res searchResponse
 		if err := e.getJSON(ctx, "/search/"+kind+"?"+q.Encode(), &res); err != nil {
 			return nil, err
@@ -191,6 +198,14 @@ func (e *Enricher) Search(ctx context.Context, query string) ([]Candidate, error
 		}
 	}
 	return out, nil
+}
+
+// adultParam returns the include_adult query value for search requests.
+func (e *Enricher) adultParam() string {
+	if e.IncludeAdult {
+		return "true"
+	}
+	return "false"
 }
 
 func (e *Enricher) isDisabled() bool {
@@ -300,6 +315,7 @@ func (e *Enricher) findByIMDB(ctx context.Context, it *model.Item) *searchResult
 
 type detailsResponse struct {
 	ID            int     `json:"id"`
+	Adult         bool    `json:"adult"`
 	Title         string  `json:"title"`
 	Name          string  `json:"name"`
 	OriginalTitle string  `json:"original_title"`
@@ -367,6 +383,7 @@ func (e *Enricher) details(ctx context.Context, kind string, id int) *searchResu
 		Runtime:       out.Runtime,
 		IMDBID:        out.ExternalIDs.IMDBID,
 		Certification: e.certification(kind, &out),
+		Adult:         out.Adult,
 	}
 	for _, g := range out.Genres {
 		res.GenreIDs = append(res.GenreIDs, g.ID)
@@ -430,7 +447,7 @@ func (e *Enricher) search(ctx context.Context, name string, year int, kind, lang
 	q.Set("api_key", e.APIKey)
 	q.Set("language", language)
 	q.Set("query", name)
-	q.Set("include_adult", "false")
+	q.Set("include_adult", e.adultParam())
 	if year > 0 {
 		if kind == "movie" {
 			q.Set("year", fmt.Sprintf("%d", year))
@@ -631,6 +648,9 @@ func (e *Enricher) apply(ctx context.Context, it *model.Item, r searchResult) {
 	if r.Certification != "" && it.OfficialRating == "" {
 		it.OfficialRating = r.Certification
 	}
+	// Only ever raise the flag: a lookup that fell back to a bare search hit
+	// may not carry adult, and must not clear a previously known adult title.
+	it.Adult = it.Adult || r.Adult
 	if r.PosterPath != "" {
 		it.PosterURL = e.ImageBase + "/w780" + r.PosterPath
 	}
@@ -1083,6 +1103,9 @@ func (e *Enricher) inheritSeriesArt(items []*model.Item) {
 		if len(it.People) == 0 {
 			it.People = s.People
 		}
+		// Adult is stored on the series; propagate it down so seasons and
+		// episodes can be filtered the same way as the series itself.
+		it.Adult = it.Adult || s.Adult
 	}
 }
 

@@ -234,6 +234,7 @@ type itemDTO struct {
 	Genres                   []string          `json:"Genres,omitempty"`
 	CommunityRating          float64           `json:"CommunityRating,omitempty"`
 	OfficialRating           string            `json:"OfficialRating,omitempty"`
+	Adult                    bool              `json:"Adult,omitempty"`
 	RunTimeTicks             int64             `json:"RunTimeTicks,omitempty"`
 	Size                     int64             `json:"Size,omitempty"`
 	Path                     string            `json:"Path,omitempty"`
@@ -421,6 +422,7 @@ func (a *API) buildItem(it *model.Item, us *userState, includeMedia bool, token 
 		Genres:                  it.Genres,
 		CommunityRating:         it.Rating,
 		OfficialRating:          it.OfficialRating,
+		Adult:                   it.Adult,
 		RunTimeTicks:            it.RuntimeTicks,
 		Size:                    it.Size,
 		Path:                    it.Path,

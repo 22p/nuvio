@@ -78,6 +78,8 @@ export const zhCN: Record<string, string> = {
   'Allow transcoding': '允许转码',
   'Metadata': '元数据',
   'Metadata language': '元数据语言',
+  'Include adult titles in TMDB search': '在 TMDB 搜索中包含成人内容',
+  'Lets name search return 18+ titles so they can be matched and flagged. Off keeps them out of searches that rely on a title match.': '让按片名搜索也能返回 18+ 条目，从而可以匹配并标记它们；关闭时这类标题不会出现在依赖名称匹配的搜索结果中。',
   'Fullscreen': '全屏',
   'Search all libraries': '全库搜索',
   'All': '全部',

@@ -66,6 +66,7 @@ export interface JFItem {
   RunTimeTicks?: number
   CommunityRating?: number
   OfficialRating?: string
+  Adult?: boolean
   Genres?: string[]
   ImageTags?: Record<string, string>
   BackdropImageTags?: string[]
@@ -207,6 +208,7 @@ export interface AdminOverview {
     ffprobePath?: string
     tmdbApiKey?: string
     metadataLanguage?: string
+    includeAdult?: boolean
     aiEnabled?: boolean
     aiBaseUrl?: string
     aiApiKey?: string
