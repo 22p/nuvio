@@ -1611,7 +1611,16 @@ func (a *API) handleNextUp(w http.ResponseWriter, r *http.Request) {
 	// One user-data query covers every episode; checking it per episode used
 	// to cost thousands of serialized lookups on the single SQLite connection.
 	uv := a.userState(u, true)
-	var out []*model.Item
+	// One entry per series: its next unwatched episode plus when the series was
+	// last watched. Series that were never started are skipped so this stays a
+	// "what's next" rail instead of listing every first episode, and a series
+	// that is mid-episode is left to Continue Watching so both rails never show
+	// the same card.
+	type nextUp struct {
+		item *model.Item
+		at   time.Time
+	}
+	var picked []nextUp
 	for _, series := range seriesList {
 		eps := a.seriesEpisodes(series.ID)
 		sort.SliceStable(eps, func(i, j int) bool {
@@ -1620,26 +1629,40 @@ func (a *API) handleNextUp(w http.ResponseWriter, r *http.Request) {
 			}
 			return eps[i].EpisodeNumber < eps[j].EpisodeNumber
 		})
-		last := -1
+		lastPlayed, inProgress := -1, -1
+		var activity time.Time
 		for i, ep := range eps {
 			ud := uv.get(ep.ID)
 			if ud.Played {
-				last = i
+				lastPlayed = i
 			}
 			if ud.PositionTicks > 0 && !ud.Played {
-				last = i - 1
-				break
+				inProgress = i
+			}
+			if (ud.Played || ud.PositionTicks > 0) && ud.LastPlayed.After(activity) {
+				activity = ud.LastPlayed
 			}
 		}
-		idx := last + 1
-		if last < 0 {
-			idx = 0
+		if inProgress >= 0 {
+			continue // currently watching a mid-episode; Continue Watching owns it
 		}
-		if idx < len(eps) {
-			out = append(out, eps[idx])
+		if lastPlayed < 0 {
+			continue // never started; do not seed the first episode
+		}
+		if idx := lastPlayed + 1; idx < len(eps) {
+			picked = append(picked, nextUp{item: eps[idx], at: activity})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].AddedAt.After(out[j].AddedAt) })
+	sort.SliceStable(picked, func(i, j int) bool {
+		if !picked[i].at.Equal(picked[j].at) {
+			return picked[i].at.After(picked[j].at)
+		}
+		return picked[i].item.AddedAt.After(picked[j].item.AddedAt)
+	})
+	out := make([]*model.Item, len(picked))
+	for i, p := range picked {
+		out[i] = p.item
+	}
 	total := len(out)
 	start, end := catalog.PageBounds(start, limit, total)
 	items := make([]itemDTO, 0, end-start)

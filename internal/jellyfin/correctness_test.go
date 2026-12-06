@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strings"
 	"testing"
 
@@ -278,7 +279,7 @@ func TestFavoriteLifecycle(t *testing.T) {
 	}
 }
 
-func nextUpFirst(t *testing.T, h http.Handler, token, userID, seriesID string) *itemDTO {
+func nextUpItems(t *testing.T, h http.Handler, token, userID, seriesID string) []itemDTO {
 	t.Helper()
 	rec := serve(t, h, http.MethodGet, "/Shows/NextUp?seriesId="+seriesID+"&userId="+userID, token, "")
 	if rec.Code != http.StatusOK {
@@ -288,10 +289,15 @@ func nextUpFirst(t *testing.T, h http.Handler, token, userID, seriesID string) *
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	if len(out.Items) == 0 {
-		t.Fatal("next up returned no episode")
+	return out.Items
+}
+
+func itemIDs(items []itemDTO) []string {
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i] = it.Id
 	}
-	return &out.Items[0]
+	return out
 }
 
 func TestNextUpAdvancesAfterWatched(t *testing.T) {
@@ -302,15 +308,34 @@ func TestNextUpAdvancesAfterWatched(t *testing.T) {
 	if len(eps) < 2 {
 		t.Skip("series needs at least two episodes")
 	}
+	sort.SliceStable(eps, func(i, j int) bool {
+		if eps[i].SeasonNumber != eps[j].SeasonNumber {
+			return eps[i].SeasonNumber < eps[j].SeasonNumber
+		}
+		return eps[i].EpisodeNumber < eps[j].EpisodeNumber
+	})
 
-	first := nextUpFirst(t, h, tok, u.ID, series.ID)
-	rec := serve(t, h, http.MethodPost, "/UserPlayedItems/"+first.Id+"?userId="+u.ID, tok, "")
+	// A series that was never started must not seed Next up with its first
+	// episode; the rail only follows series the user has actually watched.
+	if items := nextUpItems(t, h, tok, u.ID, series.ID); len(items) != 0 {
+		t.Fatalf("unstarted series seeded Next up with %v", itemIDs(items))
+	}
+
+	// Watching the first episode advances Next up to the second.
+	rec := serve(t, h, http.MethodPost, "/UserPlayedItems/"+eps[0].ID+"?userId="+u.ID, tok, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("mark played status = %d", rec.Code)
 	}
-	second := nextUpFirst(t, h, tok, u.ID, series.ID)
-	if second.Id == first.Id {
-		t.Fatalf("next up did not advance after watching %s", first.Id)
+	items := nextUpItems(t, h, tok, u.ID, series.ID)
+	if len(items) != 1 || items[0].Id != eps[1].ID {
+		t.Fatalf("next up after watching first = %v, want %s", itemIDs(items), eps[1].ID)
+	}
+
+	// While the second episode is in progress, Next up must leave it to
+	// Continue watching instead of showing the same card twice.
+	a.Store.SetProgress(u.ID, eps[1].ID, 5_000_000, false)
+	if items := nextUpItems(t, h, tok, u.ID, series.ID); len(items) != 0 {
+		t.Fatalf("in-progress episode leaked into Next up: %v", itemIDs(items))
 	}
 }
 
