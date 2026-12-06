@@ -1032,6 +1032,9 @@ func mergeItem(it, old *model.Item) {
 	if it.TMDBVersion == 0 {
 		it.TMDBVersion = old.TMDBVersion
 	}
+	if !it.Adult {
+		it.Adult = old.Adult
+	}
 	if it.MetadataLanguage == "" {
 		it.MetadataLanguage = old.MetadataLanguage
 	}
