@@ -45,6 +45,7 @@ export interface MediaSource {
   TranscodingUrl?: string
   TranscodingSubProtocol?: string
   TranscodingContainer?: string
+  TranscodeReasons?: string[]
   MediaStreams?: MediaStream[]
 }
 

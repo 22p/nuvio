@@ -310,6 +310,7 @@ type mediaSourceDTO struct {
 	TranscodingUrl             string           `json:"TranscodingUrl,omitempty"`
 	TranscodingSubProtocol     string           `json:"TranscodingSubProtocol"`
 	TranscodingContainer       string           `json:"TranscodingContainer,omitempty"`
+	TranscodeReasons           []string         `json:"TranscodeReasons,omitempty"`
 	Formats                    []string         `json:"Formats,omitempty"`
 }
 

@@ -507,6 +507,16 @@ export function PlayerPage() {
     }
   }, [mode, source?.TranscodingUrl])
 
+  // Why the server could not hand the file over untouched. The reasons use
+  // Jellyfin's TranscodeReason names; direct play disabled in settings is a
+  // client-only decision, so it is added here.
+  const transcodeReasons = useMemo(() => {
+    if (mode !== 'hls') return []
+    const reasons = [...(source?.TranscodeReasons || [])]
+    if (!prefs.directPlay && !reasons.includes('DirectPlayDisabled')) reasons.unshift('DirectPlayDisabled')
+    return [...new Set(reasons)]
+  }, [mode, source?.TranscodeReasons, prefs.directPlay])
+
   useEffect(() => {
     const url = activeSubtitleStream?.DeliveryUrl
     if (!url) {
@@ -1893,6 +1903,12 @@ export function PlayerPage() {
                   : t("Direct play")}
               </dd>
             </div>
+            {mode === 'hls' && (
+              <div>
+                <dt>{t("Transcode reason")}</dt>
+                <dd>{transcodeReasons.length ? transcodeReasons.map((reason) => t(reason)).join(' · ') : '—'}</dd>
+              </div>
+            )}
             {mode === 'hls' && transcodeParams && (
               <>
                 <div>
