@@ -43,6 +43,8 @@ export interface MediaSource {
   SupportsDirectStream?: boolean
   SupportsTranscoding?: boolean
   TranscodingUrl?: string
+  TranscodingSubProtocol?: string
+  TranscodingContainer?: string
   MediaStreams?: MediaStream[]
 }
 

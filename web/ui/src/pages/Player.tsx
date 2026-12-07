@@ -324,6 +324,10 @@ export function PlayerPage() {
   const [controls, setControls] = useState(true)
   const [dragging, setDragging] = useState(false)
   const [seekPreview, setSeekPreview] = useState(0)
+  // Transient feedback shown after a double-tap seek on touch.
+  const [seekFx, setSeekFx] = useState<{ side: 'left' | 'right'; delta: number; n: number } | null>(null)
+  const seekFxTimer = useRef(0)
+  const seekFxAt = useRef(0)
   const [stats, setStats] = useState<PlaybackStats>({
     width: 0,
     height: 0,
@@ -348,6 +352,11 @@ export function PlayerPage() {
       : t("This file cannot play in your browser directly, and transcoding is unavailable (disabled on the server or not allowed for this account). Enable transcoding to watch it.")
   const hlsRef = useRef<Hls | null>(null)
   const hideTimer = useRef(0)
+  // Tap handling: mouse and touch use different single/double semantics, so a
+  // tap is held briefly before deciding single vs double and which zone fired.
+  const tapStart = useRef<{ x: number; y: number; t: number; touch: boolean } | null>(null)
+  const pendingTap = useRef<{ x: number; t: number; touch: boolean } | null>(null)
+  const tapTimer = useRef(0)
   const startedRef = useRef(false)
   const stateRef = useRef({
     item: null as JFItem | null,
@@ -433,6 +442,26 @@ export function PlayerPage() {
   ]
     .filter(Boolean)
     .join(' · ')
+
+  // The transcode target the server actually encodes to; the source streams
+  // above describe the original file, not the HLS output the client plays.
+  const transcodeParams = useMemo(() => {
+    if (mode !== 'hls' || !source?.TranscodingUrl) return null
+    const q = new URLSearchParams(source.TranscodingUrl.split('?')[1] || '')
+    const num = (key: string) => {
+      const n = Number(q.get(key))
+      return Number.isFinite(n) && n > 0 ? n : 0
+    }
+    return {
+      videoCodec: (q.get('VideoCodec') || '').toUpperCase(),
+      audioCodec: (q.get('AudioCodec') || '').toUpperCase(),
+      width: num('Width'),
+      height: num('Height'),
+      bitrate: num('MaxStreamingBitrate'),
+      remux: q.get('Remux') === '1',
+      audioCopy: q.get('AudioCopy') === '1',
+    }
+  }, [mode, source?.TranscodingUrl])
 
   useEffect(() => {
     const url = activeSubtitleStream?.DeliveryUrl
@@ -843,6 +872,19 @@ export function PlayerPage() {
     return () => window.clearTimeout(hideTimer.current)
   }, [wake])
 
+  // Touch taps toggle the controls overlay instead of pausing, so a stray tap
+  // on a touchscreen never interrupts playback.
+  const toggleControls = () => {
+    if (controls) {
+      window.clearTimeout(hideTimer.current)
+      setControls(false)
+    } else {
+      wake()
+    }
+  }
+
+  useEffect(() => () => window.clearTimeout(seekFxTimer.current), [])
+
   // Progress reporting.
   const sendReport = (path: string, s: typeof stateRef.current, isPaused: boolean) => {
     const video = videoRef.current
@@ -1028,6 +1070,26 @@ export function PlayerPage() {
     reloadAt(clamped)
   }
 
+  // stepSeek jumps by delta seconds and flashes the touch seek hint. Rapid
+  // double-taps accumulate so the label reads +20s, +30s, and so on.
+  const stepSeek = (delta: number) => {
+    const base = currentPosition()
+    const total = duration || 0
+    const target = Math.min(Math.max(0, base + delta), Math.max(0, total - 0.5))
+    seek(target)
+    const side: 'left' | 'right' = delta < 0 ? 'left' : 'right'
+    const now = Date.now()
+    const recent = now - seekFxAt.current < 1000
+    seekFxAt.current = now
+    setSeekFx((prev) => ({
+      side,
+      delta: recent && prev?.side === side ? prev.delta + delta : delta,
+      n: (prev?.n || 0) + 1,
+    }))
+    window.clearTimeout(seekFxTimer.current)
+    seekFxTimer.current = window.setTimeout(() => setSeekFx(null), 700)
+  }
+
   const reloadAt = (seconds: number, audio = stateRef.current.audioIndex) => {
     videoRef.current?.pause()
     if (startedRef.current) sendReport('/Sessions/Playing/Stopped', stateRef.current, true)
@@ -1118,6 +1180,59 @@ export function PlayerPage() {
     else document.exitFullscreen?.().catch(() => {})
   }
 
+  const onVideoPointerDown = (e: ReactPointerEvent<HTMLVideoElement>) => {
+    if (!e.isPrimary) {
+      tapStart.current = null
+      return
+    }
+    tapStart.current = { x: e.clientX, y: e.clientY, t: Date.now(), touch: e.pointerType !== 'mouse' }
+  }
+
+  const onVideoPointerUp = (e: ReactPointerEvent<HTMLVideoElement>) => {
+    const start = tapStart.current
+    tapStart.current = null
+    if (!start || !e.isPrimary) return
+    // Ignore drags and long presses so scrubbing never counts as a tap.
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10 || Date.now() - start.t > 600) return
+
+    const isTouch = start.touch
+    const windowMs = isTouch ? 300 : 250
+    const prev = pendingTap.current
+    const isDouble =
+      prev != null && prev.touch === isTouch && Date.now() - prev.t < windowMs && Math.abs(e.clientX - prev.x) < 80
+
+    window.clearTimeout(tapTimer.current)
+    if (isDouble) {
+      tapTimer.current = 0
+      pendingTap.current = null
+      if (!isTouch) {
+        toggleFullscreen()
+        return
+      }
+      const w = window.innerWidth
+      if (e.clientX < w / 3) stepSeek(-10)
+      else if (e.clientX > (w * 2) / 3) stepSeek(10)
+      else togglePlay()
+      wake()
+      return
+    }
+
+    // First tap: touch only toggles the overlay. For the mouse, resume
+    // synchronously when paused so play() stays inside the user gesture, but
+    // keep the pending tap so a second click still counts as a double-click.
+    // While playing the pause is deferred, which stops a double-click from
+    // pausing before it toggles fullscreen.
+    const startPlay = !isTouch && Boolean(videoRef.current?.paused)
+    pendingTap.current = { x: e.clientX, t: Date.now(), touch: isTouch }
+    tapTimer.current = window.setTimeout(() => {
+      tapTimer.current = 0
+      pendingTap.current = null
+      if (isTouch) toggleControls()
+      else if (!startPlay) togglePlay()
+    }, windowMs)
+    if (startPlay) togglePlay()
+  }
+
   // Phones should switch to landscape when the player goes fullscreen.
   useEffect(() => {
     const onFs = () => {
@@ -1184,11 +1299,17 @@ export function PlayerPage() {
     let target = currentPosition()
     switch (e.key) {
       case 'ArrowRight':
-        target += step
-        break
+        e.preventDefault()
+        e.stopPropagation()
+        stepSeek(step)
+        wake()
+        return
       case 'ArrowLeft':
-        target -= step
-        break
+        e.preventDefault()
+        e.stopPropagation()
+        stepSeek(-step)
+        wake()
+        return
       case 'Home':
         target = 0
         break
@@ -1207,12 +1328,14 @@ export function PlayerPage() {
     const el = e.currentTarget
     el.setPointerCapture(e.pointerId)
     setDragging(true)
+    wake()
     const ratio = seekRatio(e.clientX, el)
     setSeekPreview(ratio * duration)
   }
 
   const onTimelineMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (!dragging) return
+    wake()
     const ratio = seekRatio(e.clientX, e.currentTarget)
     setSeekPreview(ratio * duration)
   }
@@ -1273,8 +1396,9 @@ export function PlayerPage() {
     <div
       ref={containerRef}
       className={`player ${controls ? 'controls-on' : 'controls-off'} ${playing ? 'is-playing' : ''}`}
-      onMouseMove={wake}
-      onTouchStart={wake}
+      onPointerMove={(e) => {
+        if (e.pointerType === 'mouse') wake()
+      }}
     >
 
       <video
@@ -1282,10 +1406,11 @@ export function PlayerPage() {
         className="player-video"
         playsInline
         disablePictureInPicture
-        onClick={(e) => {
-          if (e.detail === 1) togglePlay()
+        onPointerDown={onVideoPointerDown}
+        onPointerUp={onVideoPointerUp}
+        onPointerCancel={() => {
+          tapStart.current = null
         }}
-        onDoubleClick={toggleFullscreen}
       />
 
       <div
@@ -1311,6 +1436,14 @@ export function PlayerPage() {
 
       <div className="player-shade top" />
       <div className="player-shade bottom" />
+
+      {seekFx && (
+        <div key={seekFx.n} className={`seek-fx ${seekFx.side}`} aria-hidden>
+          <div className="seek-fx-ring" />
+          <div className="seek-fx-chevrons">{seekFx.side === 'left' ? '««' : '»»'}</div>
+          <div className="seek-fx-delta">{seekFx.delta > 0 ? `+${seekFx.delta}s` : `${seekFx.delta}s`}</div>
+        </div>
+      )}
 
       <header className="player-topbar">
         <button className="glass-button" onClick={() => navigate(detailsPath, { state: { fromPlayer: true } })} aria-label={t("Back")}>
@@ -1706,44 +1839,69 @@ export function PlayerPage() {
                   : t("Direct play")}
               </dd>
             </div>
+            {mode === 'hls' && transcodeParams && (
+              <>
+                <div>
+                  <dt>{t("Output container")}</dt>
+                  <dd>
+                    {`${(source?.TranscodingContainer || 'mp4').toUpperCase()}${
+                      source?.TranscodingSubProtocol ? ` · ${source.TranscodingSubProtocol.toUpperCase()}` : ''
+                    }`}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("Output video")}</dt>
+                  <dd>
+                    {[
+                      transcodeParams.videoCodec,
+                      transcodeParams.width && transcodeParams.height
+                        ? `${transcodeParams.width} × ${transcodeParams.height}`
+                        : '',
+                      // A remux copies the original video, so the bitrate in
+                      // the URL is only a cap and says nothing about the stream.
+                      transcodeParams.remux
+                        ? t("Copy")
+                        : transcodeParams.bitrate
+                          ? formatMbps(transcodeParams.bitrate)
+                          : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || '—'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("Output audio")}</dt>
+                  <dd>
+                    {transcodeParams.audioCodec || '—'}
+                    {transcodeParams.audioCopy ? ` · ${t("Copy")}` : ''}
+                  </dd>
+                </div>
+              </>
+            )}
             <div>
-              <dt>{t("Container")}</dt>
-              <dd>{source?.Container?.toUpperCase() || '—'}</dd>
-            </div>
-            <div>
-              <dt>{t("Resolution")}</dt>
-              <dd>{videoStream?.Width && videoStream?.Height ? `${videoStream.Width} × ${videoStream.Height}` : '—'}</dd>
-            </div>
-            <div>
-              <dt>{t("Output")}</dt>
+              <dt>{mode === 'hls' ? t("Output resolution") : t("Output")}</dt>
               <dd>{stats.width && stats.height ? `${stats.width} × ${stats.height}` : '—'}</dd>
             </div>
             <div>
-              <dt>{t("Video")}</dt>
+              <dt>{mode === 'hls' ? t("Source container") : t("Container")}</dt>
+              <dd>{source?.Container?.toUpperCase() || '—'}</dd>
+            </div>
+            <div>
+              <dt>{mode === 'hls' ? t("Source resolution") : t("Resolution")}</dt>
+              <dd>{videoStream?.Width && videoStream?.Height ? `${videoStream.Width} × ${videoStream.Height}` : '—'}</dd>
+            </div>
+            <div>
+              <dt>{mode === 'hls' ? t("Source video") : t("Video")}</dt>
               <dd>{videoDetails || '—'}</dd>
             </div>
             <div>
-              <dt>{t("Audio")}</dt>
+              <dt>{mode === 'hls' ? t("Source audio") : t("Audio")}</dt>
               <dd>
                 {activeAudio
                   ? `${activeAudio.DisplayTitle || activeAudio.Language || ''}${
                       activeAudio.Channels ? ` · ${activeAudio.Channels}ch` : ''
                     }`
                   : '—'}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("Subtitles")}</dt>
-              <dd>{activeSubtitleStream ? activeSubtitleStream.DisplayTitle || activeSubtitleStream.Language : t("Off")}</dd>
-            </div>
-            <div>
-              <dt>{t("Duration")}</dt>
-              <dd>{duration ? formatTime(duration) : '—'}</dd>
-            </div>
-            <div>
-              <dt>{t("Position")}</dt>
-              <dd>
-                {formatTime(current)} / {duration ? formatTime(duration) : '--:--'}
               </dd>
             </div>
             <div>
@@ -1756,7 +1914,7 @@ export function PlayerPage() {
             </div>
             <div>
               <dt>{t("Bandwidth")}</dt>
-              <dd>{formatMbps(stats.bandwidth || source?.Bitrate)}</dd>
+              <dd>{formatMbps(stats.bandwidth || transcodeParams?.bitrate || source?.Bitrate)}</dd>
             </div>
             {mode === 'hls' && (
               <div>
@@ -1764,14 +1922,6 @@ export function PlayerPage() {
                 <dd>{stats.level || t("Auto")}</dd>
               </div>
             )}
-            <div>
-              <dt>{t("Bitrate limit")}</dt>
-              <dd>{prefs.maxBitrateMbps ? `${prefs.maxBitrateMbps} Mbps` : t("Auto")}</dd>
-            </div>
-            <div>
-              <dt>{t("Playback rate")}</dt>
-              <dd>{stats.rate.toFixed(2)}×</dd>
-            </div>
             <div>
               <dt>{t("Session")}</dt>
               <dd>{sessionId ? sessionId.slice(0, 8) : '—'}</dd>

@@ -3009,11 +3009,81 @@ select option:disabled {
   background: #000;
   overflow: hidden;
   user-select: none;
+  touch-action: manipulation;
 }
 .player.is-loading {
   display: grid;
   place-items: center;
   background: #05060a;
+}
+
+/* Double-tap seek feedback on touch devices. */
+.seek-fx {
+  position: absolute;
+  top: 50%;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  color: #fff;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+  transform: translateY(-50%);
+  animation: seek-fx-fade 0.7s ease-out forwards;
+}
+.seek-fx.left { left: 16%; }
+.seek-fx.right { right: 16%; }
+.seek-fx-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 132px;
+  height: 132px;
+  margin: -66px 0 0 -66px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.4);
+  animation: seek-fx-ring 0.7s ease-out forwards;
+}
+.seek-fx-chevrons {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -6px;
+  animation-duration: 0.6s;
+  animation-timing-function: ease-out;
+  animation-fill-mode: forwards;
+}
+.seek-fx.left .seek-fx-chevrons { animation-name: seek-fx-chev-left; }
+.seek-fx.right .seek-fx-chevrons { animation-name: seek-fx-chev-right; }
+.seek-fx-delta { font-size: 17px; font-weight: 700; }
+
+@keyframes seek-fx-fade {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes seek-fx-ring {
+  0% { transform: scale(0.6); opacity: 0.7; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+@keyframes seek-fx-chev-right {
+  0% { transform: translateX(12px); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateX(-6px); opacity: 0; }
+}
+@keyframes seek-fx-chev-left {
+  0% { transform: translateX(-12px); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateX(6px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seek-fx,
+  .seek-fx-ring,
+  .seek-fx-chevrons {
+    animation: none;
+  }
 }
 .player-video {
   position: absolute;
