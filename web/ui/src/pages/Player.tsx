@@ -1214,7 +1214,9 @@ export function PlayerPage() {
       start: secondsToTicks(pos),
       audio: index,
       bitrate: (prefs.maxBitrateMbps || 0) * 1_000_000,
-      disableDirectPlay: true,
+      // Alternate tracks need the HLS remux, but switching back to the
+      // default track can direct play again.
+      disableDirectPlay: index > 1,
     }
     if (startedRef.current) sendReport('/Sessions/Playing/Stopped', stateRef.current, true)
     startedRef.current = false
