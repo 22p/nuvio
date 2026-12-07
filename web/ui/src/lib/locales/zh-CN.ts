@@ -83,7 +83,6 @@ export const zhCN: Record<string, string> = {
   'Level': '档位',
   'Playback rate': '播放速度',
   'Session': '会话',
-  'Only one audio track in this file': '此文件只有一个音轨',
   'Change password': '修改密码',
   'Could not change the password': '修改密码失败',
   'Preferences': '偏好',

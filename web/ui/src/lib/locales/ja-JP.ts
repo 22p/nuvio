@@ -83,7 +83,6 @@ export const jaJP: Record<string, string> = {
   'Level': 'レベル',
   'Playback rate': '再生速度',
   'Session': 'セッション',
-  'Only one audio track in this file': 'このファイルには音声トラックが 1 つだけです',
   'Change password': 'パスワード変更',
   'Could not change the password': 'パスワードの変更に失敗しました',
   'Preferences': '環境設定',

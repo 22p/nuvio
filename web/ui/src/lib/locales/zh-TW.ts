@@ -83,7 +83,6 @@ export const zhTW: Record<string, string> = {
   'Level': '級別',
   'Playback rate': '播放速度',
   'Session': '工作階段',
-  'Only one audio track in this file': '此檔案只有一個音軌',
   'Change password': '修改密碼',
   'Could not change the password': '修改密碼失敗',
   'Preferences': '偏好',

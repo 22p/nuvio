@@ -83,7 +83,6 @@ export const koKR: Record<string, string> = {
   'Level': '레벨',
   'Playback rate': '재생 속도',
   'Session': '세션',
-  'Only one audio track in this file': '이 파일에는 오디오 트랙이 하나뿐입니다',
   'Change password': '비밀번호 변경',
   'Could not change the password': '비밀번호 변경 실패',
   'Preferences': '환경 설정',

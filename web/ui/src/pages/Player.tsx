@@ -203,6 +203,7 @@ function cuePositionStyle(cue: Cue): CSSProperties {
 
 const QUALITIES = [
   { value: 0, label: 'Auto' },
+  { value: 2, label: '2 Mbps' },
   { value: 4, label: '4 Mbps' },
   { value: 8, label: '8 Mbps' },
   { value: 12, label: '12 Mbps' },
@@ -1678,7 +1679,7 @@ export function PlayerPage() {
             >
               <IconSubtitles size={21} />
             </button>
-            {audioStreams.length > 0 && (
+            {audioStreams.length > 1 && (
               <button
                 className={`control-button ${menu === 'audio' ? 'is-active' : ''}`}
                 onClick={() => setMenu(menu === 'audio' ? null : 'audio')}
@@ -1834,9 +1835,6 @@ export function PlayerPage() {
               {audioIndex === s.Index && <IconCheck size={16} />}
             </button>
           ))}
-          {audioStreams.length === 1 && (
-            <div className="menu-empty">{t("Only one audio track in this file")}</div>
-          )}
         </div>
       )}
 

@@ -34,6 +34,7 @@ import {
 
 const BITRATES = [
   { value: 0, label: 'Auto' },
+  { value: 2, label: '2 Mbps' },
   { value: 4, label: '4 Mbps' },
   { value: 8, label: '8 Mbps' },
   { value: 12, label: '12 Mbps' },
@@ -1101,7 +1102,7 @@ function AdminSection({ onConfigChange }: { onConfigChange: () => Promise<unknow
                   ))}
                 </select>
               ) : (
-                <input value={aiModel} onChange={(e) => setAIModel(e.target.value)} placeholder="deepseek-chat" />
+                <input value={aiModel} onChange={(e) => setAIModel(e.target.value)} placeholder="deepseek-flash" />
               )}
             </label>
             <label className="field">
