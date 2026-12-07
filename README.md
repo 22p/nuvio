@@ -117,4 +117,4 @@ http://<服务器地址>:8096
 
 ## 许可证
 
-源代码采用 [MIT 许可证](LICENSE)。内置演示片段按 **CC BY 3.0** 提供，不适用 MIT；依赖项保留各自的 MIT、BSD-3-Clause、Apache-2.0 与 SIL OFL 1.1 许可证。
+源代码采用 [GNU Affero 通用公共许可证第 3 版（AGPL-3.0）](LICENSE)。内置演示片段按 **CC BY 3.0** 提供，不适用 AGPL-3.0；依赖项保留各自的 MIT、BSD-3-Clause、Apache-2.0 与 SIL OFL 1.1 许可证。

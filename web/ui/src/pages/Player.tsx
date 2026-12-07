@@ -1047,7 +1047,6 @@ export function PlayerPage() {
       if (/^(BUTTON|A)$/.test(tag) && (e.key === ' ' || e.key === 'Enter')) return
       const video = videoRef.current
       if (!video) return
-      const s = stateRef.current
       switch (e.key.toLowerCase()) {
         case ' ':
         case 'k':
@@ -1056,11 +1055,11 @@ export function PlayerPage() {
           break
         case 'arrowright':
           e.preventDefault()
-          seek(absolutePosition(video, s.mode, s.offset) + 10)
+          stepSeek(e.shiftKey ? 60 : 10)
           break
         case 'arrowleft':
           e.preventDefault()
-          seek(absolutePosition(video, s.mode, s.offset) - 10)
+          stepSeek(e.shiftKey ? -60 : -10)
           break
         case 'arrowup':
           e.preventDefault()
