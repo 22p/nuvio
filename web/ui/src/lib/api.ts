@@ -223,7 +223,10 @@ function canDecode(mime: string): boolean {
   return document.createElement('video').canPlayType(mime) !== ''
 }
 
-const DIRECT_VIDEO_CODECS = (() => {
+// One profile per container: a browser may decode HEVC in MP4 but not in
+// Matroska, and Matroska is only usable for direct play (MediaSource has no
+// Matroska demuxer), so its codecs have to be probed separately.
+const MP4_VIDEO_CODECS = (() => {
   const codecs = ['h264']
   if (canDecode('video/mp4; codecs="hvc1.1.6.L93.B0"')) codecs.push('hevc')
   if (canDecode('video/mp4; codecs="av01.0.05M.08"')) codecs.push('av1')
@@ -231,7 +234,7 @@ const DIRECT_VIDEO_CODECS = (() => {
   return codecs.join(',')
 })()
 
-const DIRECT_AUDIO_CODECS = (() => {
+const MP4_AUDIO_CODECS = (() => {
   const codecs = ['aac']
   const add = (name: string, mime: string) => {
     if (canDecode(mime)) codecs.push(name)
@@ -241,10 +244,82 @@ const DIRECT_AUDIO_CODECS = (() => {
   add('eac3', 'audio/mp4; codecs="ec-3"')
   add('flac', 'audio/mp4; codecs="flac"')
   add('opus', 'audio/mp4; codecs="opus"')
-  // Vorbis only appears in WebM; the server re-encodes it when repackaging.
-  add('vorbis', 'audio/webm; codecs="vorbis"')
   return codecs.join(',')
 })()
+
+const WEBM_VIDEO_CODECS = (() => {
+  const codecs: string[] = []
+  if (canDecode('video/webm; codecs="vp8"')) codecs.push('vp8')
+  if (canDecode('video/webm; codecs="vp09.00.10.08"')) codecs.push('vp9')
+  if (canDecode('video/webm; codecs="av01.0.05M.08"')) codecs.push('av1')
+  return codecs.join(',')
+})()
+
+const WEBM_AUDIO_CODECS = (() => {
+  const codecs: string[] = []
+  if (canDecode('audio/webm; codecs="opus"')) codecs.push('opus')
+  if (canDecode('audio/webm; codecs="vorbis"')) codecs.push('vorbis')
+  return codecs.join(',')
+})()
+
+// Chrome/Chromium and Firefox 145+ play Matroska through the media element but
+// not through MediaSource, so canPlayType is the only useful probe here.
+const canPlayMkv = (codecs: string) => canDecode(`video/x-matroska; codecs="${codecs}"`)
+
+const MKV_VIDEO_CODECS = (() => {
+  if (!canPlayMkv('avc1.42E01E')) return ''
+  const codecs = ['h264']
+  if (canPlayMkv('hvc1.1.6.L93.B0')) codecs.push('hevc')
+  if (canPlayMkv('av01.0.05M.08')) codecs.push('av1')
+  if (canPlayMkv('vp09.00.10.08')) codecs.push('vp9')
+  if (canPlayMkv('vp8')) codecs.push('vp8')
+  return codecs.join(',')
+})()
+
+const MKV_AUDIO_CODECS = (() => {
+  if (!MKV_VIDEO_CODECS) return ''
+  const codecs: string[] = []
+  const add = (name: string, codec: string) => {
+    if (canPlayMkv(`avc1.42E01E, ${codec}`)) codecs.push(name)
+  }
+  add('aac', 'mp4a.40.2')
+  add('mp3', 'mp3')
+  add('ac3', 'ac-3')
+  add('eac3', 'ec-3')
+  add('flac', 'flac')
+  add('opus', 'opus')
+  add('vorbis', 'vorbis')
+  return codecs.join(',')
+})()
+
+const DIRECT_PLAY_PROFILES = [
+  {
+    Container: 'mp4,m4v',
+    Type: 'Video',
+    VideoCodec: MP4_VIDEO_CODECS,
+    AudioCodec: MP4_AUDIO_CODECS,
+  },
+  ...(WEBM_VIDEO_CODECS && WEBM_AUDIO_CODECS
+    ? [
+        {
+          Container: 'webm',
+          Type: 'Video',
+          VideoCodec: WEBM_VIDEO_CODECS,
+          AudioCodec: WEBM_AUDIO_CODECS,
+        },
+      ]
+    : []),
+  ...(MKV_VIDEO_CODECS && MKV_AUDIO_CODECS
+    ? [
+        {
+          Container: 'mkv',
+          Type: 'Video',
+          VideoCodec: MKV_VIDEO_CODECS,
+          AudioCodec: MKV_AUDIO_CODECS,
+        },
+      ]
+    : []),
+]
 
 export function getPlaybackInfo(itemId: string, userId: string, opts: PlaybackOptions = {}) {
   const maxBitrate = opts.maxBitrate && opts.maxBitrate > 0 ? opts.maxBitrate : 120_000_000
@@ -259,14 +334,7 @@ export function getPlaybackInfo(itemId: string, userId: string, opts: PlaybackOp
     EnableTranscoding: true,
     DeviceProfile: {
       MaxStreamingBitrate: maxBitrate,
-      DirectPlayProfiles: [
-        {
-          Container: 'mp4,m4v,webm',
-          Type: 'Video',
-          VideoCodec: DIRECT_VIDEO_CODECS,
-          AudioCodec: DIRECT_AUDIO_CODECS,
-        },
-      ],
+      DirectPlayProfiles: DIRECT_PLAY_PROFILES,
       TranscodingProfiles: [
         {
           // The server packages every HLS stream as fragmented MP4.

@@ -369,10 +369,54 @@ export function PlayerPage() {
     dragging: false,
   })
   const requestRef = useRef({ start: 0, audio: 1, bitrate: 0, disableDirectPlay: false })
+  const directFallbackRef = useRef(false)
 
   useEffect(() => {
     stateRef.current = { item, source, sessionId, mode, offset, audioIndex, duration, dragging }
   }, [item, source, sessionId, mode, offset, audioIndex, duration, dragging])
+
+  // A browser can advertise a container and still fail on an unusual codec or
+  // profile. Retry once through the server instead of leaving a black screen.
+  const retryDirectAsHls = (reason: 'error' | 'stall') => {
+    const s = stateRef.current
+    if (s.mode !== 'direct' || directFallbackRef.current || !s.source?.TranscodingUrl) return false
+    // hlsRef / an m3u8 source means the HLS path is already active, even if
+    // stateRef has not caught up with the latest render yet.
+    if (hlsRef.current || (videoRef.current?.currentSrc || '').includes('.m3u8')) return false
+    if (reason === 'error') {
+      const code = videoRef.current?.error?.code
+      // 3 = MEDIA_ERR_DECODE, 4 = MEDIA_ERR_SRC_NOT_SUPPORTED. Chrome also
+      // reports 4 when the request never completed, so only blame the format
+      // when the server actually returned the media.
+      if (code !== 3 && code !== 4) return false
+      const src = videoRef.current?.currentSrc
+      const entry = src
+        ? (performance.getEntriesByName(src, 'resource').pop() as
+            | (PerformanceResourceTiming & { responseStatus?: number })
+            | undefined)
+        : undefined
+      const status = entry?.responseStatus
+      if (status === 0 || (status !== undefined && status >= 400)) return false
+    }
+    directFallbackRef.current = true
+    const pos = absolutePosition(videoRef.current, s.mode, s.offset)
+    if (startedRef.current) sendReport('/Sessions/Playing/Stopped', s, true)
+    startedRef.current = false
+    videoRef.current?.pause()
+    requestRef.current = {
+      start: secondsToTicks(Math.max(0, pos)),
+      audio: s.audioIndex,
+      bitrate: (prefs.maxBitrateMbps || 0) * 1_000_000,
+      disableDirectPlay: true,
+    }
+    setOffset(pos)
+    setCurrent(pos)
+    setPlaybackLoading(true)
+    setBuffering(false)
+    setError('')
+    setReload((n) => n + 1)
+    return true
+  }
 
   // VTT positions are percentages of the source frame. The video is letterboxed
   // with object-fit: contain, so anchor the subtitle layer to the visible frame
@@ -537,6 +581,7 @@ export function PlayerPage() {
         setEnded(false)
         setNextEpisode(null)
         startedRef.current = false
+        directFallbackRef.current = false
         requestRef.current = { start, audio, bitrate: (prefs.maxBitrateMbps || 0) * 1_000_000, disableDirectPlay: false }
         startedRef.current = false
         setReload((n) => n + 1)
@@ -691,9 +736,11 @@ export function PlayerPage() {
         if (p) p.catch(() => setNeedsGesture(true))
       }
       // Some browsers fail silently on a container they cannot demux: no
-      // error event and no metadata, just a black screen. Report it instead.
+      // error event and no metadata, just a black screen. Fall back to HLS
+      // first, then report it if that is not possible.
       stallWatchdog = window.setTimeout(() => {
         if (disposed || video.readyState >= 1) return
+        if (retryDirectAsHls('stall')) return
         setPlaybackLoading(false)
         setBuffering(false)
         setError(directErrorText())
@@ -719,6 +766,7 @@ export function PlayerPage() {
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
+    let disposed = false
 
     const updateBuffered = () => {
       if (!video.buffered.length) return setBuffered(0)
@@ -779,6 +827,8 @@ export function PlayerPage() {
       }
     }
     const onError = () => {
+      if (disposed) return
+      if (retryDirectAsHls('error')) return
       setPlaybackLoading(false)
       setBuffering(false)
       setError(directErrorText())
@@ -795,6 +845,7 @@ export function PlayerPage() {
     video.addEventListener('progress', updateBuffered)
     video.addEventListener('error', onError)
     return () => {
+      disposed = true
       window.clearTimeout(videoCheck)
       video.removeEventListener('timeupdate', onTime)
       video.removeEventListener('play', onPlay)
@@ -1094,6 +1145,7 @@ export function PlayerPage() {
     videoRef.current?.pause()
     if (startedRef.current) sendReport('/Sessions/Playing/Stopped', stateRef.current, true)
     startedRef.current = false
+    directFallbackRef.current = false
     requestRef.current = {
       start: secondsToTicks(Math.max(0, seconds)),
       audio,
@@ -1114,6 +1166,7 @@ export function PlayerPage() {
     videoRef.current?.pause()
     if (startedRef.current) sendReport('/Sessions/Playing/Stopped', stateRef.current, true)
     startedRef.current = false
+    directFallbackRef.current = false
     requestRef.current = {
       start: secondsToTicks(pos),
       audio: s.audioIndex,
@@ -1156,6 +1209,7 @@ export function PlayerPage() {
     }
     if (startedRef.current) sendReport('/Sessions/Playing/Stopped', stateRef.current, true)
     startedRef.current = false
+    directFallbackRef.current = false
     setOffset(pos)
     setCurrent(pos)
     setPlaybackLoading(true)
