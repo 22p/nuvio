@@ -172,8 +172,8 @@ func commaHas(list, v string) bool {
 }
 
 // directPlayDecision reports whether the original file can be played as-is and,
-// when it cannot, why. The reason names follow Jellyfin's TranscodeReason enum
-// so the client can translate them and other clients can consume them too.
+// when it cannot, why. Reason names follow Jellyfin's TranscodeReason enum so
+// clients can translate them; DirectPlayDisabled is a Nuvio extension.
 func directPlayDecision(it *model.Item, req *playbackRequest) (bool, []string) {
 	if req == nil {
 		req = &playbackRequest{}
@@ -181,53 +181,59 @@ func directPlayDecision(it *model.Item, req *playbackRequest) (bool, []string) {
 	if it.Media == nil || it.Container == "" {
 		return false, []string{"ContainerNotSupported"}
 	}
-	// An explicit audio track switch is the more useful explanation when the
-	// client also had to disable direct play for it.
-	if req.AudioStreamIndex != nil && *req.AudioStreamIndex > 1 {
-		return false, []string{"AudioStreamNotSupported"}
-	}
-	if req.EnableDirectPlay != nil && !*req.EnableDirectPlay {
-		return false, []string{"DirectPlayDisabled"}
-	}
 	max := req.MaxStreamingBitrate
 	if max == 0 && req.DeviceProfile != nil {
 		max = req.DeviceProfile.MaxStreamingBitrate
 	}
+	// Capability limits come first: they explain why the file itself cannot be
+	// direct played. The audio track choice and an explicit client disable are
+	// request-level decisions, so they are reported only when the file could
+	// otherwise be played.
 	if max > 0 && it.Media.Bitrate > max*11/10 {
 		return false, []string{"ContainerBitrateExceedsLimit"}
 	}
 	p := req.DeviceProfile
-	if p == nil || len(p.DirectPlayProfiles) == 0 {
-		// No client profile: let the client try the original file.
-		return true, nil
+	if p != nil && len(p.DirectPlayProfiles) > 0 {
+		containerSupported := false
+		videoSupported := false
+		supported := false
+		for _, dp := range p.DirectPlayProfiles {
+			if dp.Type != "" && !strings.EqualFold(dp.Type, "Video") {
+				continue
+			}
+			if !commaHas(dp.Container, it.Container) {
+				continue
+			}
+			containerSupported = true
+			if dp.VideoCodec != "" && !commaHas(dp.VideoCodec, it.Media.VideoCodec) {
+				continue
+			}
+			videoSupported = true
+			if dp.AudioCodec != "" && !commaHas(dp.AudioCodec, it.Media.AudioCodec) {
+				continue
+			}
+			supported = true
+			break
+		}
+		if !supported {
+			switch {
+			case !containerSupported:
+				return false, []string{"ContainerNotSupported"}
+			case !videoSupported:
+				return false, []string{"VideoCodecNotSupported"}
+			default:
+				return false, []string{"AudioCodecNotSupported"}
+			}
+		}
 	}
-	containerSupported := false
-	videoSupported := false
-	for _, dp := range p.DirectPlayProfiles {
-		if dp.Type != "" && !strings.EqualFold(dp.Type, "Video") {
-			continue
-		}
-		if !commaHas(dp.Container, it.Container) {
-			continue
-		}
-		containerSupported = true
-		if dp.VideoCodec != "" && !commaHas(dp.VideoCodec, it.Media.VideoCodec) {
-			continue
-		}
-		videoSupported = true
-		if dp.AudioCodec != "" && !commaHas(dp.AudioCodec, it.Media.AudioCodec) {
-			continue
-		}
-		return true, nil
+	// A non-default audio track needs an HLS remux for this client.
+	if req.AudioStreamIndex != nil && *req.AudioStreamIndex > 1 {
+		return false, []string{"SecondaryAudioNotSupported"}
 	}
-	switch {
-	case !containerSupported:
-		return false, []string{"ContainerNotSupported"}
-	case !videoSupported:
-		return false, []string{"VideoCodecNotSupported"}
-	default:
-		return false, []string{"AudioCodecNotSupported"}
+	if req.EnableDirectPlay != nil && !*req.EnableDirectPlay {
+		return false, []string{"DirectPlayDisabled"}
 	}
+	return true, nil
 }
 
 // deviceKey scopes stored capabilities to the client device that sent them.

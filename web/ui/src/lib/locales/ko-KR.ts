@@ -71,7 +71,7 @@ export const koKR: Record<string, string> = {
   'ContainerNotSupported': '컨테이너 형식이 지원되지 않음',
   'VideoCodecNotSupported': '비디오 코덱이 지원되지 않음',
   'AudioCodecNotSupported': '오디오 코덱이 지원되지 않음',
-  'AudioStreamNotSupported': '선택한 오디오 트랙은 직접 재생이 지원되지 않음',
+  'SecondaryAudioNotSupported': '보조 오디오 트랙은 지원되지 않습니다',
   'ContainerBitrateExceedsLimit': '비트레이트가 상한을 초과함',
   'Source container': '소스 컨테이너',
   'Source resolution': '소스 해상도',

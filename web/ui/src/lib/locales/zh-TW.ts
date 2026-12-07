@@ -71,7 +71,7 @@ export const zhTW: Record<string, string> = {
   'ContainerNotSupported': '容器格式不支援',
   'VideoCodecNotSupported': '影片編碼不支援',
   'AudioCodecNotSupported': '音訊編碼不支援',
-  'AudioStreamNotSupported': '所選音軌不支援直連',
+  'SecondaryAudioNotSupported': '不支援次要音軌',
   'ContainerBitrateExceedsLimit': '位元率超過上限',
   'Source container': '來源容器',
   'Source resolution': '來源解析度',

@@ -71,7 +71,7 @@ export const zhCN: Record<string, string> = {
   'ContainerNotSupported': '容器格式不支持',
   'VideoCodecNotSupported': '视频编码不支持',
   'AudioCodecNotSupported': '音频编码不支持',
-  'AudioStreamNotSupported': '所选音轨不支持直连',
+  'SecondaryAudioNotSupported': '次级音轨不支持',
   'ContainerBitrateExceedsLimit': '码率超过上限',
   'Source container': '源容器',
   'Source resolution': '源分辨率',

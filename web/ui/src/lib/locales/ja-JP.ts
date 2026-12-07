@@ -71,7 +71,7 @@ export const jaJP: Record<string, string> = {
   'ContainerNotSupported': 'コンテナ形式に非対応',
   'VideoCodecNotSupported': 'ビデオコーデックに非対応',
   'AudioCodecNotSupported': 'オーディオコーデックに非対応',
-  'AudioStreamNotSupported': '選択した音声トラックは直接再生に非対応',
+  'SecondaryAudioNotSupported': '第2音声トラックがサポートされていません',
   'ContainerBitrateExceedsLimit': 'ビットレートが上限を超えています',
   'Source container': 'ソースコンテナ',
   'Source resolution': 'ソース解像度',
