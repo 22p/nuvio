@@ -1171,7 +1171,25 @@ export function PlayerPage() {
   }
 
   const changeQuality = (mbps: number) => {
+    if (mbps === prefs.maxBitrateMbps) {
+      setMenu(null)
+      return
+    }
     const s = stateRef.current
+    // A cap above the source bitrate is treated as non-binding. When both the
+    // current and the new cap stay above it, keep the running session and only
+    // store the preference.
+    const fileBitrate = source?.Bitrate || 0
+    const nextTarget = mbps === 0 ? 120_000_000 : mbps * 1_000_000
+    const caps = (target: number) => fileBitrate > 0 && target > 0 && fileBitrate * 10 <= target * 11
+    const keepDirect = s.mode === 'direct' && (mbps === 0 || caps(nextTarget))
+    const keepHls =
+      s.mode === 'hls' && transcodeParams != null && caps(transcodeParams.bitrate) && caps(nextTarget)
+    if (keepDirect || keepHls) {
+      update({ maxBitrateMbps: mbps })
+      setMenu(null)
+      return
+    }
     const pos = currentPosition()
     videoRef.current?.pause()
     if (startedRef.current) sendReport('/Sessions/Playing/Stopped', stateRef.current, true)
