@@ -302,7 +302,7 @@ export function PlayerPage() {
   const [playing, setPlaying] = useState(false)
   const [current, setCurrent] = useState(0)
   const [duration, setDuration] = useState(0)
-  const [buffered, setBuffered] = useState(0)
+  const [buffered, setBuffered] = useState<{ start: number; end: number }[]>([])
   const [cues, setCues] = useState<Cue[]>([])
   const [videoBox, setVideoBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
   const [subDelay, setSubDelay] = useState(0)
@@ -664,6 +664,7 @@ export function PlayerPage() {
     setExtraSubs([])
     setBuffering(true)
     setPlaybackLoading(true)
+    setBuffered([])
 
     if (hlsRef.current) {
       hlsRef.current.destroy()
@@ -780,8 +781,11 @@ export function PlayerPage() {
     let disposed = false
 
     const updateBuffered = () => {
-      if (!video.buffered.length) return setBuffered(0)
-      setBuffered(video.buffered.end(video.buffered.length - 1))
+      const ranges: { start: number; end: number }[] = []
+      for (let i = 0; i < video.buffered.length; i++) {
+        ranges.push({ start: video.buffered.start(i), end: video.buffered.end(i) })
+      }
+      setBuffered(ranges)
     }
     const onTime = () => {
       const s = stateRef.current
@@ -1442,10 +1446,18 @@ export function PlayerPage() {
   const plainCues = activeCues.filter((c) => !positioned(c))
   const positionedCues = activeCues.filter(positioned)
   const playedPct = duration > 0 ? Math.min(100, (displayCurrent / duration) * 100) : 0
-  const bufferedPct =
+  // HLS buffered ranges are relative to the stream start; direct play is absolute.
+  const bufferBase = mode === 'hls' ? offset : 0
+  const bufferedSegments =
     duration > 0
-      ? Math.min(100, ((buffered + (mode === 'hls' ? offset : 0)) / duration) * 100)
-      : 0
+      ? buffered
+          .map((r) => {
+            const start = Math.min(duration, Math.max(0, r.start + bufferBase))
+            const end = Math.min(duration, Math.max(0, r.end + bufferBase))
+            return { left: (start / duration) * 100, width: ((end - start) / duration) * 100 }
+          })
+          .filter((s) => s.width > 0)
+      : []
 
   if (loadingMeta) {
     return (
@@ -1637,7 +1649,13 @@ export function PlayerPage() {
             onPointerCancel={() => setDragging(false)}
           >
             <div className="timeline-track">
-              <div className="timeline-buffer" style={{ width: `${bufferedPct}%` }} />
+              {bufferedSegments.map((s, i) => (
+                <div
+                  key={i}
+                  className="timeline-buffer"
+                  style={{ left: `${s.left}%`, width: `${s.width}%` }}
+                />
+              ))}
               <div className="timeline-played" style={{ width: `${playedPct}%` }} />
               <div className="timeline-thumb" style={{ left: `${playedPct}%` }} />
             </div>
