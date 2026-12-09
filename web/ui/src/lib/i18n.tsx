@@ -61,7 +61,7 @@ export function getLang(): Lang {
   return current
 }
 
-export function setLang(lang: Lang) {
+function setLang(lang: Lang) {
   current = lang
   try {
     localStorage.setItem(KEY, lang)

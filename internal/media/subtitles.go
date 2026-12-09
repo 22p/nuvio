@@ -644,6 +644,3 @@ func vttTime(d time.Duration) string {
 	h := total / 60
 	return fmt.Sprintf("%02d:%02d:%02d.%03d", h, mi, se, ms)
 }
-
-// ValidUTF8 helps the subtitle handler pick an encoding fallback.
-func ValidUTF8(b []byte) bool { return utf8.Valid(b) }

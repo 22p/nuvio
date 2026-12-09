@@ -14,7 +14,7 @@ export interface Prefs {
   cueOutline: boolean
 }
 
-export const defaultPrefs: Prefs = {
+const defaultPrefs: Prefs = {
   maxBitrateMbps: 0,
   directPlay: true,
   audioLang: 'auto',

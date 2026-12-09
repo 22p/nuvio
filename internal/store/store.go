@@ -407,12 +407,6 @@ func (s *Store) Secret() []byte {
 // StartedAt is when the database was created.
 func (s *Store) StartedAt() time.Time { return s.created }
 
-// Save flushes pending WAL pages (SQLite commits every statement already).
-func (s *Store) Save() error {
-	_, err := s.db.Exec("PRAGMA wal_checkpoint(PASSIVE)")
-	return err
-}
-
 // SetupComplete reports whether at least one account exists.
 func (s *Store) SetupComplete() bool {
 	var n int
@@ -420,13 +414,6 @@ func (s *Store) SetupComplete() bool {
 		return false
 	}
 	return n > 0
-}
-
-// UserCount returns the number of accounts.
-func (s *Store) UserCount() int {
-	var n int
-	_ = s.db.QueryRow("SELECT COUNT(*) FROM users").Scan(&n)
-	return n
 }
 
 // Users returns all accounts without password material.
@@ -461,22 +448,6 @@ func (s *Store) FindUser(id string) (*model.User, bool) {
 	var created, libs string
 	var admin int
 	err := s.db.QueryRow("SELECT id, name, is_admin, created_at, password_hash <> '', allowed_libraries, allow_transcode, allow_remux FROM users WHERE id = ?", id).
-		Scan(&u.ID, &u.Name, &admin, &created, &u.HasPassword, &libs, &u.AllowTranscode, &u.AllowRemux)
-	if err != nil {
-		return nil, false
-	}
-	u.AllowedLibraries = decodeLibraries(libs)
-	u.IsAdmin = admin == 1
-	u.CreatedAt, _ = time.Parse(time.RFC3339Nano, created)
-	return &u, true
-}
-
-// FindUserByName looks up an account by (case-insensitive) name.
-func (s *Store) FindUserByName(name string) (*model.User, bool) {
-	var u model.User
-	var created, libs string
-	var admin int
-	err := s.db.QueryRow("SELECT id, name, is_admin, created_at, password_hash <> '', allowed_libraries, allow_transcode, allow_remux FROM users WHERE name = ? COLLATE NOCASE", name).
 		Scan(&u.ID, &u.Name, &admin, &created, &u.HasPassword, &libs, &u.AllowTranscode, &u.AllowRemux)
 	if err != nil {
 		return nil, false
@@ -1297,26 +1268,6 @@ func (s *Store) Resumable(userID string) map[string]model.Progress {
 func (s *Store) PlayedIDs(userID string) map[string]bool {
 	out := map[string]bool{}
 	rows, err := s.db.Query("SELECT item_id FROM user_items WHERE user_id = ? AND played = 1", userID)
-	if err != nil {
-		return out
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			out[id] = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		log.Printf("Store: list user item ids: %v", err)
-	}
-	return out
-}
-
-// FavoriteIDs returns favourited item ids.
-func (s *Store) FavoriteIDs(userID string) map[string]bool {
-	out := map[string]bool{}
-	rows, err := s.db.Query("SELECT item_id FROM user_items WHERE user_id = ? AND favorite = 1", userID)
 	if err != nil {
 		return out
 	}

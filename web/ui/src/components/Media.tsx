@@ -8,7 +8,6 @@ import {
   formatRuntime,
   mediaYear,
   playProgress,
-  progressPercent,
   ticksToSeconds,
 } from '../lib/format'
 import type { JFItem } from '../lib/types'
@@ -98,7 +97,7 @@ export function PosterCard({ item, wide = false }: CardProps) {
   )
 }
 
-export function ContinueCard({ item }: { item: JFItem }) {
+function ContinueCard({ item }: { item: JFItem }) {
   const progress = playProgress(item)
   const remaining = Math.max(0, ticksToSeconds(item.RunTimeTicks) - ticksToSeconds(item.UserData?.PlaybackPositionTicks))
   const label =

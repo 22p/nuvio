@@ -675,21 +675,6 @@ func (m *Manager) Stop(id string) {
 	}
 }
 
-// StopItem terminates sessions for an item.
-func (m *Manager) StopItem(itemID string) {
-	m.mu.Lock()
-	ids := []string{}
-	for id, s := range m.sessions {
-		if s.ItemID == itemID {
-			ids = append(ids, id)
-		}
-	}
-	m.mu.Unlock()
-	for _, id := range ids {
-		m.Stop(id)
-	}
-}
-
 // StopItemForUser terminates a user's sessions for an item. Some clients omit
 // PlaySessionId from their stop report, so the item and owner are the only
 // reliable handle.

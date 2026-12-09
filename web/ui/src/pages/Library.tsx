@@ -5,7 +5,7 @@ import { getItems, getScanStatus } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { JFItem } from '../lib/types'
 import { useViews } from '../components/Layout'
-import { EmptyState, PosterCard, RowSkeleton } from '../components/Media'
+import { EmptyState, PosterCard } from '../components/Media'
 import { IconGrid, IconLayers } from '../components/Icons'
 
 const SORTS = [
@@ -199,14 +199,6 @@ export function LibraryPage() {
           </>
         )}
       </div>
-    </div>
-  )
-}
-
-export function LibrarySkeleton() {
-  return (
-    <div className="page-pad">
-      <RowSkeleton />
     </div>
   )
 }

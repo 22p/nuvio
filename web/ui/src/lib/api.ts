@@ -13,10 +13,9 @@ import type {
 } from './types'
 
 const TOKEN_KEY = 'nuvio.token'
-const USER_KEY = 'nuvio.user'
 const DEVICE_KEY = 'nuvio.device'
 
-export class ApiError extends Error {
+class ApiError extends Error {
   status: number
   constructor(message: string, status: number) {
     super(message)
@@ -33,7 +32,7 @@ export function setToken(token: string | null) {
   else localStorage.removeItem(TOKEN_KEY)
 }
 
-export function deviceId(): string {
+function deviceId(): string {
   let id = localStorage.getItem(DEVICE_KEY)
   if (!id) {
     id = Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2)
@@ -44,7 +43,7 @@ export function deviceId(): string {
 
 // deviceLabel describes this browser to the server, e.g. "Linux · Chrome".
 // It is what the device manager shows for this sign-in.
-export function deviceLabel(): string {
+function deviceLabel(): string {
   const ua = navigator.userAgent
   let os = ''
   if (/Android/i.test(ua)) os = 'Android'
@@ -70,7 +69,7 @@ export function authorizationHeader(token = ''): string {
   return token ? `${identity}, Token="${token}"` : identity
 }
 
-export async function api<T>(path: string, init: RequestInit = {}, token = getToken()): Promise<T> {
+async function api<T>(path: string, init: RequestInit = {}, token = getToken()): Promise<T> {
   const headers = new Headers(init.headers)
   if (token) {
     // Jellyfin clients identify themselves on every call; the server uses it
@@ -365,37 +364,6 @@ export function directStreamUrl(itemId: string, mediaSourceId?: string): string 
   const token = getToken()
   if (token) params.set('ApiKey', token)
   return `/Videos/${itemId}/stream?${params.toString()}`
-}
-
-export interface PlaybackReport {
-  ItemId: string
-  MediaSourceId?: string
-  PlaySessionId?: string
-  PositionTicks: number
-  IsPaused: boolean
-  IsMuted?: boolean
-  PlayMethod?: string
-  VolumeLevel?: number
-}
-
-export function reportStart(report: PlaybackReport) {
-  return api<void>('/Sessions/Playing', { method: 'POST', body: JSON.stringify(report) }, getToken())
-}
-
-export function reportProgress(report: PlaybackReport) {
-  return api<void>(
-    '/Sessions/Playing/Progress',
-    { method: 'POST', body: JSON.stringify(report) },
-    getToken(),
-  )
-}
-
-export function reportStopped(report: PlaybackReport) {
-  return api<void>(
-    '/Sessions/Playing/Stopped',
-    { method: 'POST', body: JSON.stringify(report) },
-    getToken(),
-  )
 }
 
 export function imageUrl(

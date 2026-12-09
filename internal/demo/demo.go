@@ -35,9 +35,6 @@ func init() {
 // SampleBytes returns the embedded trailer.
 func SampleBytes() []byte { return sampleBytes }
 
-// SampleDurationTicks is the real duration of the demo clip.
-func SampleDurationTicks() int64 { return sampleDuration }
-
 // SubtitleBytes resolves a demo subtitle URL such as demo://subs/zh.vtt.
 func SubtitleBytes(path string) ([]byte, bool) {
 	name := strings.TrimPrefix(path, "demo://subs/")

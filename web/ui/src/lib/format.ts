@@ -1,6 +1,6 @@
 import { getLang, t, type Lang } from './i18n'
 
-export const TICKS = 10_000_000
+const TICKS = 10_000_000
 
 export function ticksToSeconds(ticks?: number | null): number {
   return Math.max(0, (ticks || 0) / TICKS)
@@ -51,7 +51,7 @@ export function playProgress(item: {
   return progressPercent(item.UserData?.PlaybackPositionTicks, item.RunTimeTicks)
 }
 
-export function progressPercent(position?: number, runtime?: number): number {
+function progressPercent(position?: number, runtime?: number): number {
   if (!position || !runtime) return 0
   return Math.min(100, Math.max(0, (position / runtime) * 100))
 }
@@ -76,7 +76,7 @@ export function initials(name: string): string {
   return trimmed.slice(0, 1).toUpperCase()
 }
 
-export function formatDate(value?: string): string {
+function formatDate(value?: string): string {
   if (!value) return ''
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return ''
@@ -104,10 +104,6 @@ export function relativeTime(value?: string): string {
   const days = Math.floor(hours / 24)
   if (days < 7) return t("{0} d ago", { 0: days })
   return formatDate(value)
-}
-
-export function clamp(v: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, v))
 }
 
 export function prettyContainer(container?: string): string {
