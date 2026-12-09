@@ -55,6 +55,12 @@ type Catalog struct {
 	// Series grouped by library, so NextUp lists a library without copying and
 	// re-filtering its whole child index per request.
 	librarySeries map[string][]*model.Item
+
+	// searchGrams maps every 3-byte gram of an item's folded name and series
+	// name to positions in sortedAll. Postings are built in sortedAll order,
+	// so intersecting them yields rows already in default sort order. A query
+	// term under three bytes cannot use the index and falls back to a scan.
+	searchGrams map[uint32][]int32
 }
 
 // episodePosition locates an episode inside its series' watch order.
@@ -77,6 +83,7 @@ func New() *Catalog {
 		seriesOrdered:  map[string][]*model.Item{},
 		episodePos:     map[string]episodePosition{},
 		librarySeries:  map[string][]*model.Item{},
+		searchGrams:    map[uint32][]int32{},
 	}
 }
 
@@ -217,6 +224,9 @@ func (c *Catalog) Replace(views []*model.Library, items []*model.Item) {
 	for _, list := range sortedLibrary {
 		sortByLowerName(list)
 	}
+	// Trigram index over the folded names. Built after sorting so postings
+	// are ordered by the default SortName order.
+	searchGrams := buildSearchGrams(sortedAll)
 	// Root browsing asks for the four content types; keep that view ready so
 	// the common case pages it without walking every item.
 	sortedContent := make([]*model.Item, 0, len(sortedAll))
@@ -246,7 +256,46 @@ func (c *Catalog) Replace(views []*model.Library, items []*model.Item) {
 	c.seriesOrdered = seriesOrdered
 	c.episodePos = episodePos
 	c.librarySeries = librarySeries
+	c.searchGrams = searchGrams
 	c.mu.Unlock()
+}
+
+// gram packs three bytes into one key. Windows are byte-based, matching the
+// byte semantics of strings.Contains, so multi-byte text indexes correctly.
+func gram(b []byte, i int) uint32 {
+	return uint32(b[i])<<16 | uint32(b[i+1])<<8 | uint32(b[i+2])
+}
+
+// buildSearchGrams indexes the folded name and series name of every item in
+// sorted order. Duplicate grams per item are dropped so a posting list never
+// repeats the same row.
+func buildSearchGrams(sorted []*model.Item) map[uint32][]int32 {
+	out := make(map[uint32][]int32, min(len(sorted), 1<<16))
+	grams := make([]uint32, 0, 64)
+	var text []byte
+	for pos, it := range sorted {
+		text = text[:0]
+		text = append(text, it.SearchName...)
+		if it.SearchSeries != "" {
+			text = append(text, '\n')
+			text = append(text, it.SearchSeries...)
+		}
+		if len(text) < 3 {
+			continue
+		}
+		grams = grams[:0]
+		for i := 0; i+3 <= len(text); i++ {
+			grams = append(grams, gram(text, i))
+		}
+		slices.Sort(grams)
+		for i, g := range grams {
+			if i > 0 && g == grams[i-1] {
+				continue
+			}
+			out[g] = append(out[g], int32(pos))
+		}
+	}
+	return out
 }
 
 // PersonKey is the stable id exposed for a cast member. People have no
@@ -498,6 +547,15 @@ func (c *Catalog) Query(q Query, keep func(*model.Item) bool) ([]*model.Item, in
 		return keep == nil || keep(it)
 	}
 
+	// Whole-catalog search: narrow the candidates with the trigram index,
+	// then verify with the same substring test. Scoped searches (a parent)
+	// and non-default sorts keep the scan path.
+	if term != "" && q.ParentID == "" && isSortNameSort(q.SortBy) && len(q.IDs) == 0 {
+		if positions, ok := c.searchPositionsLocked(term); ok {
+			return c.pagePositionsLocked(positions, q, match)
+		}
+	}
+
 	// Default sort: walk the pre-sorted view and page in one pass. This
 	// avoids the per-request sort and the full-size candidate copy.
 	if isSortNameSort(q.SortBy) {
@@ -609,6 +667,130 @@ func (c *Catalog) pageContentLocked(q Query) []*model.Item {
 		return out
 	}
 	return append(out, c.sortedContent[start:end]...)
+}
+
+// maxGramBytes caps how much of a query term is turned into grams. Any item
+// containing the full term contains this prefix, so filtering on the prefix
+// still yields a superset; the substring check rejects the rest. The cap
+// keeps a hostile, very long searchTerm from allocating work proportional to
+// its length.
+const maxGramBytes = 256
+
+// searchPositionsLocked returns the sortedAll positions whose folded text
+// contains every trigram of term. ok is false when the term is too short to
+// index or the index is unavailable, so the caller falls back to a scan.
+// Intersecting postings returns a superset of the true matches; the caller's
+// substring check removes grams that merely appear out of order.
+func (c *Catalog) searchPositionsLocked(term string) ([]int32, bool) {
+	if len(term) < 3 || c.searchGrams == nil {
+		return nil, false
+	}
+	raw := []byte(term)
+	if len(raw) > maxGramBytes {
+		raw = raw[:maxGramBytes]
+	}
+	grams := make([]uint32, 0, len(raw)-2)
+	for i := 0; i+3 <= len(raw); i++ {
+		grams = append(grams, gram(raw, i))
+	}
+	slices.Sort(grams)
+	lists := make([][]int32, 0, len(grams))
+	for i, g := range grams {
+		if i > 0 && g == grams[i-1] {
+			continue
+		}
+		postings := c.searchGrams[g]
+		if len(postings) == 0 {
+			return nil, true
+		}
+		lists = append(lists, postings)
+	}
+	// Intersect shortest first so the working set shrinks as early as
+	// possible.
+	slices.SortFunc(lists, func(a, b []int32) int { return cmp.Compare(len(a), len(b)) })
+	out := lists[0]
+	for _, list := range lists[1:] {
+		out = intersectPostings(out, list)
+		if len(out) == 0 {
+			break
+		}
+	}
+	return out, true
+}
+
+func intersectPostings(a, b []int32) []int32 {
+	if len(a) == 0 || len(b) == 0 {
+		return nil
+	}
+	// Postings are intersected shortest first, so a is never the longer list.
+	// When a is much smaller, probe it in b instead of walking the long list
+	// again for every gram.
+	if len(a)*8 < len(b) {
+		out := make([]int32, 0, len(a))
+		for _, v := range a {
+			if _, ok := slices.BinarySearch(b, v); ok {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	out := make([]int32, 0, len(a))
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		switch {
+		case a[i] < b[j]:
+			i++
+		case a[i] > b[j]:
+			j++
+		default:
+			out = append(out, a[i])
+			i++
+			j++
+		}
+	}
+	return out
+}
+
+// pagePositionsLocked pages index positions that are already in sortedAll
+// order. It mirrors pageSortedLocked's bounds handling.
+func (c *Catalog) pagePositionsLocked(positions []int32, q Query, match func(*model.Item) bool) ([]*model.Item, int) {
+	start := q.Start
+	if start < 0 {
+		start = 0
+	}
+	limit := q.Limit
+	capHint := 0
+	if limit > 0 {
+		capHint = limit
+		if remaining := len(positions) - start; remaining < capHint {
+			capHint = remaining
+		}
+		if capHint < 0 {
+			capHint = 0
+		}
+	}
+	out := make([]*model.Item, 0, capHint)
+	total := 0
+	add := func(it *model.Item) {
+		if total >= start && (limit <= 0 || len(out) < limit) {
+			out = append(out, it)
+		}
+		total++
+	}
+	if q.Desc {
+		for i := len(positions) - 1; i >= 0; i-- {
+			if it := c.sortedAll[positions[i]]; match(it) {
+				add(it)
+			}
+		}
+		return out, total
+	}
+	for _, p := range positions {
+		if it := c.sortedAll[p]; match(it) {
+			add(it)
+		}
+	}
+	return out, total
 }
 
 // topK returns the indices of the k best items under ord, in order. A binary
