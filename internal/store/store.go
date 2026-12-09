@@ -590,9 +590,14 @@ func sessionID(token string) string {
 // tokenTouchInterval throttles last-seen writes on the hot authentication path.
 const tokenTouchInterval = 45 * time.Second
 
-// IssueToken mints a persistent access token for a user.
+// IssueToken mints a persistent access token for a user. When the client
+// reports a device id, any previous token for that user on that device is
+// revoked first, matching Jellyfin's one-session-per-device behaviour.
 func (s *Store) IssueToken(userID string, meta SessionMeta) (string, error) {
 	now := tsText(time.Now())
+	if meta.DeviceID != "" {
+		s.write("replace device token", "DELETE FROM tokens WHERE user_id = ? AND device_id = ?", userID, meta.DeviceID)
+	}
 	for i := 0; i < 3; i++ {
 		tok := randomHex(24)
 		_, err := s.db.Exec(`INSERT INTO tokens(token, user_id, created_at, device_id, device_name, client, client_version, remote_address, last_seen)
@@ -637,6 +642,27 @@ func (s *Store) UserByToken(token string) (*model.User, bool) {
 // RevokeToken invalidates a token.
 func (s *Store) RevokeToken(token string) {
 	s.write("revoke token", "DELETE FROM tokens WHERE token = ?", token)
+}
+
+// RevokeUserTokens invalidates a user's sessions, keeping keepToken when it is
+// non-empty. It returns the number of sessions that were removed.
+func (s *Store) RevokeUserTokens(userID, keepToken string) int {
+	if userID == "" {
+		return 0
+	}
+	query := "DELETE FROM tokens WHERE user_id = ?"
+	args := []any{userID}
+	if keepToken != "" {
+		query += " AND token <> ?"
+		args = append(args, keepToken)
+	}
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		log.Printf("Store: revoke user tokens failed: %v", err)
+		return 0
+	}
+	n, _ := res.RowsAffected()
+	return int(n)
 }
 
 // Sessions lists the devices signed in to an account. The token supplied with

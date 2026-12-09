@@ -3,7 +3,10 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"nuvio/internal/store"
 )
 
 func TestCanonicalAPIPath(t *testing.T) {
@@ -133,5 +136,94 @@ func TestLooksLikeAPIPath(t *testing.T) {
 		if got := looksLikeAPIPath(path); got != want {
 			t.Errorf("looksLikeAPIPath(%q) = %v, want %v", path, got, want)
 		}
+	}
+}
+
+func testAuthHeader(token string) string {
+	return `MediaBrowser Client="test", Device="test", DeviceId="test-device", Version="1.0.0", Token="` + token + `"`
+}
+
+func TestPasswordChangeRevokesOtherSessions(t *testing.T) {
+	s, err := New(Config{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	u, err := s.Store.CreateUser("alice", "secret", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Store.IssueToken(u.ID, store.SessionMeta{DeviceID: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.Store.IssueToken(u.ID, store.SessionMeta{DeviceID: "tv"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/app/password", strings.NewReader(`{"current":"secret","new":"new-secret"}`))
+	req.Header.Set("Authorization", testAuthHeader(current))
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := s.Store.UserByToken(current); !ok {
+		t.Fatal("current session was revoked")
+	}
+	if _, ok := s.Store.UserByToken(other); ok {
+		t.Fatal("another session survived the password change")
+	}
+}
+
+func TestAdminPasswordChangeRevokesTargetSessions(t *testing.T) {
+	s, err := New(Config{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	admin, err := s.Store.CreateUser("admin", "secret", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := s.Store.CreateUser("bob", "secret", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminToken, err := s.Store.IssueToken(admin.ID, store.SessionMeta{DeviceID: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetToken, err := s.Store.IssueToken(target.ID, store.SessionMeta{DeviceID: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodPut, "/api/admin/users/"+target.ID, strings.NewReader(`{"password":"reset-secret"}`))
+	req.Header.Set("Authorization", testAuthHeader(adminToken))
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := s.Store.UserByToken(targetToken); ok {
+		t.Fatal("target user's session survived the reset")
+	}
+	if _, ok := s.Store.UserByToken(adminToken); !ok {
+		t.Fatal("administrator's own session was revoked")
+	}
+
+	// An administrator changing their own password through the same endpoint
+	// keeps the session that made the request.
+	req = httptest.NewRequest(http.MethodPut, "/api/admin/users/"+admin.ID, strings.NewReader(`{"password":"admin-secret"}`))
+	req.Header.Set("Authorization", testAuthHeader(adminToken))
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("self change status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := s.Store.UserByToken(adminToken); !ok {
+		t.Fatal("self password change revoked the current session")
 	}
 }

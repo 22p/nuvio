@@ -307,6 +307,124 @@ func TestDeviceSessions(t *testing.T) {
 	}
 }
 
+func TestIssueTokenReplacesSameDeviceSession(t *testing.T) {
+	s, err := Open(t.TempDir(), "Nuvio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	u, err := s.CreateUser("alice", "secret", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.IssueToken(u.ID, SessionMeta{DeviceID: "web-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tv, err := s.IssueToken(u.ID, SessionMeta{DeviceID: "tv-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := s.IssueToken(u.ID, SessionMeta{DeviceID: "web-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := s.CreateUser("bob", "secret", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobToken, err := s.IssueToken(bob.ID, SessionMeta{DeviceID: "web-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.UserByToken(old); ok {
+		t.Fatal("previous token for the same device still authenticates")
+	}
+	if _, ok := s.UserByToken(fresh); !ok {
+		t.Fatal("new token for the same device does not authenticate")
+	}
+	if _, ok := s.UserByToken(tv); !ok {
+		t.Fatal("token for another device was revoked")
+	}
+	if _, ok := s.UserByToken(bobToken); !ok {
+		t.Fatal("another user's token on the same device was revoked")
+	}
+
+	// Clients without a device id have nothing to key the replacement on.
+	a, err := s.IssueToken(u.ID, SessionMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.IssueToken(u.ID, SessionMeta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.UserByToken(a); !ok {
+		t.Fatal("device-less token was revoked")
+	}
+	if _, ok := s.UserByToken(b); !ok {
+		t.Fatal("second device-less token was revoked")
+	}
+}
+
+func TestRevokeUserTokensKeepsCurrent(t *testing.T) {
+	s, err := Open(t.TempDir(), "Nuvio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	u, err := s.CreateUser("alice", "secret", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.CreateUser("bob", "secret", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.IssueToken(u.ID, SessionMeta{DeviceID: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.IssueToken(u.ID, SessionMeta{DeviceID: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.IssueToken(u.ID, SessionMeta{DeviceID: "c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := s.IssueToken(other.ID, SessionMeta{DeviceID: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if n := s.RevokeUserTokens(u.ID, b); n != 2 {
+		t.Fatalf("RevokeUserTokens kept current = %d, want 2", n)
+	}
+	if _, ok := s.UserByToken(a); ok {
+		t.Fatal("session a survived")
+	}
+	if _, ok := s.UserByToken(c); ok {
+		t.Fatal("session c survived")
+	}
+	if _, ok := s.UserByToken(b); !ok {
+		t.Fatal("current session was revoked")
+	}
+	if _, ok := s.UserByToken(bob); !ok {
+		t.Fatal("another user's session was revoked")
+	}
+
+	if n := s.RevokeUserTokens(u.ID, ""); n != 1 {
+		t.Fatalf("RevokeUserTokens all = %d, want 1", n)
+	}
+	if _, ok := s.UserByToken(b); ok {
+		t.Fatal("session b survived full revocation")
+	}
+	if n := s.RevokeUserTokens("", ""); n != 0 {
+		t.Fatalf("RevokeUserTokens with no user = %d", n)
+	}
+}
+
 func TestRefreshSessionMetadata(t *testing.T) {
 	s, err := Open(t.TempDir(), "Nuvio")
 	if err != nil {

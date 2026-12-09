@@ -579,6 +579,8 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]any{"error": "Update failed"})
 		return
 	}
+	// Keep this browser signed in but drop every other session for the account.
+	s.Store.RevokeUserTokens(u.ID, jellyfin.TokenFromRequest(r))
 	w.WriteHeader(204)
 }
 
@@ -1012,6 +1014,13 @@ func (s *Server) handleAdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 500, map[string]any{"error": "Could not change the password"})
 			return
 		}
+		// An administrator changing someone else's password signs that user out
+		// everywhere. Changing their own keeps the current session.
+		keep := ""
+		if target.ID == actor.ID {
+			keep = jellyfin.TokenFromRequest(r)
+		}
+		s.Store.RevokeUserTokens(target.ID, keep)
 	}
 	if body.IsAdmin != nil && *body.IsAdmin != target.IsAdmin {
 		if target.ID == actor.ID && !*body.IsAdmin {
