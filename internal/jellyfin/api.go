@@ -532,12 +532,10 @@ func (a *API) handleBranding(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handlePublicUsers(w http.ResponseWriter, r *http.Request) {
-	users := a.Store.Users()
-	out := make([]userDTO, 0, len(users))
-	for i := range users {
-		out = append(out, buildUserDTO(&users[i], a.Store.ServerID(), a.Store.Settings().ServerName))
-	}
-	writeJSON(w, 200, out)
+	// The route exists for Jellyfin client compatibility, but account names are
+	// not public. Jellyfin also returns an empty list by default (new users are
+	// hidden), and a populated list only makes password guessing easier.
+	writeJSON(w, 200, []userDTO{})
 }
 
 // indexFoldASCII finds sub in s, ignoring ASCII case. Unlike
