@@ -452,3 +452,28 @@ func TestRefreshSessionMetadata(t *testing.T) {
 	}
 	s.RefreshSession("missing-token", SessionMeta{Version: "9.9.9"})
 }
+
+// WAL keeps readers concurrent; NORMAL synchronous avoids an fsync per commit,
+// which is the usual trade-off for a local SQLite-backed server.
+func TestSQLiteUsesWALAndNormalSynchronous(t *testing.T) {
+	s, err := Open(t.TempDir(), "Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	var mode string
+	if err := s.db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "wal" {
+		t.Fatalf("journal_mode = %q, want wal", mode)
+	}
+	var sync int
+	if err := s.db.QueryRow("PRAGMA synchronous").Scan(&sync); err != nil {
+		t.Fatal(err)
+	}
+	if sync != 1 {
+		t.Fatalf("synchronous = %d, want 1 (NORMAL)", sync)
+	}
+}

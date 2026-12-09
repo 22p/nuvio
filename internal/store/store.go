@@ -17,6 +17,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -55,6 +56,7 @@ func installConnectionPragmas() {
 		sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, _ string) error {
 			for _, stmt := range []string{
 				"PRAGMA busy_timeout=5000",
+				"PRAGMA synchronous=NORMAL",
 				"PRAGMA foreign_keys=ON",
 			} {
 				if _, err := conn.ExecContext(context.Background(), stmt, nil); err != nil {
@@ -75,6 +77,11 @@ type Store struct {
 
 	settingsMu sync.RWMutex
 	settings   model.ServerSettings
+
+	// writeMu serializes every write. SQLite allows one writer at a time, and
+	// a long catalog transaction must never make a concurrent progress write
+	// fail on busy_timeout. Reads still use the connection pool.
+	writeMu sync.Mutex
 }
 
 const schema = `
@@ -293,8 +300,15 @@ func Open(dir, defaultServerName string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
+	// WAL allows readers to run concurrently. Cap the pool at the CPU count
+	// (and at four, where extra connections stop paying for themselves) so
+	// reads do not queue behind a single connection while writes stay short.
+	conns := min(runtime.GOMAXPROCS(0), 4)
+	if conns < 1 {
+		conns = 1
+	}
+	db.SetMaxOpenConns(conns)
+	db.SetMaxIdleConns(conns)
 	var journal string
 	if err := db.QueryRow("PRAGMA journal_mode=WAL").Scan(&journal); err != nil {
 		db.Close()
@@ -358,6 +372,13 @@ func Open(dir, defaultServerName string) (*Store, error) {
 // error entirely, so a full disk or a busy database lost user state with no
 // trace anywhere.
 func (s *Store) write(op, query string, args ...any) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.writeLocked(op, query, args...)
+}
+
+// writeLocked is write for callers that already hold writeMu.
+func (s *Store) writeLocked(op, query string, args ...any) {
 	if _, err := s.db.Exec(query, args...); err != nil {
 		log.Printf("Store: %s failed: %v", op, err)
 	}
@@ -378,6 +399,8 @@ func (s *Store) metaGet(key string) (string, bool) {
 }
 
 func (s *Store) metaSet(key, value string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	_, err := s.db.Exec(`INSERT INTO meta(key, value) VALUES(?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
@@ -482,6 +505,8 @@ func (s *Store) CreateUser(name, password string, admin bool) (*model.User, erro
 	if admin {
 		adminInt = 1
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	res, err := s.db.Exec(`INSERT OR IGNORE INTO users(id, name, password_hash, salt, is_admin, created_at, allowed_libraries, allow_transcode, allow_remux)
 		VALUES(?, ?, ?, ?, ?, ?, '', 1, 1)`,
 		u.ID, u.Name, u.PasswordHash, u.Salt, adminInt, tsText(u.CreatedAt))
@@ -565,9 +590,11 @@ const tokenTouchInterval = 45 * time.Second
 // reports a device id, any previous token for that user on that device is
 // revoked first, matching Jellyfin's one-session-per-device behaviour.
 func (s *Store) IssueToken(userID string, meta SessionMeta) (string, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	now := tsText(time.Now())
 	if meta.DeviceID != "" {
-		s.write("replace device token", "DELETE FROM tokens WHERE user_id = ? AND device_id = ?", userID, meta.DeviceID)
+		s.writeLocked("replace device token", "DELETE FROM tokens WHERE user_id = ? AND device_id = ?", userID, meta.DeviceID)
 	}
 	for i := 0; i < 3; i++ {
 		tok := randomHex(24)
@@ -627,7 +654,9 @@ func (s *Store) RevokeUserTokens(userID, keepToken string) int {
 		query += " AND token <> ?"
 		args = append(args, keepToken)
 	}
+	s.writeMu.Lock()
 	res, err := s.db.Exec(query, args...)
+	s.writeMu.Unlock()
 	if err != nil {
 		log.Printf("Store: revoke user tokens failed: %v", err)
 		return 0
@@ -714,7 +743,9 @@ func (s *Store) RevokeSession(userID, id string) bool {
 	if target == "" {
 		return false
 	}
+	s.writeMu.Lock()
 	res, err := s.db.Exec("DELETE FROM tokens WHERE token = ? AND user_id = ?", target, userID)
+	s.writeMu.Unlock()
 	if err != nil {
 		return false
 	}
@@ -814,6 +845,8 @@ func (s *Store) insertLibrary(l *model.Library) error {
 	if err != nil {
 		return err
 	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	_, err = s.db.Exec("INSERT OR IGNORE INTO libraries(id, data, added_at) VALUES(?, ?, ?)",
 		l.ID, string(raw), tsText(l.AddedAt))
 	return err
@@ -828,8 +861,10 @@ func (s *Store) EnsureLibrary(l *model.Library) bool {
 	if err != nil {
 		return false
 	}
+	s.writeMu.Lock()
 	res, err := s.db.Exec("INSERT OR IGNORE INTO libraries(id, data, added_at) VALUES(?, ?, ?)",
 		l.ID, string(raw), tsText(l.AddedAt))
+	s.writeMu.Unlock()
 	if err != nil {
 		return false
 	}
@@ -840,7 +875,9 @@ func (s *Store) EnsureLibrary(l *model.Library) bool {
 // SetPassword replaces a user's password.
 func (s *Store) SetPassword(userID, password string) error {
 	salt, hash := hashPassword(password)
+	s.writeMu.Lock()
 	res, err := s.db.Exec("UPDATE users SET salt = ?, password_hash = ? WHERE id = ?", salt, hash, userID)
+	s.writeMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -852,8 +889,10 @@ func (s *Store) SetPassword(userID, password string) error {
 
 // UpdateUserPolicy replaces a user's library access and media permissions.
 func (s *Store) UpdateUserPolicy(userID string, libraries []string, allowTranscode, allowRemux bool) error {
+	s.writeMu.Lock()
 	res, err := s.db.Exec(`UPDATE users SET allowed_libraries = ?, allow_transcode = ?, allow_remux = ? WHERE id = ?`,
 		encodeLibraries(libraries), boolInt(allowTranscode), boolInt(allowRemux), userID)
+	s.writeMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -865,7 +904,9 @@ func (s *Store) UpdateUserPolicy(userID string, libraries []string, allowTransco
 
 // SetUserAdmin promotes or demotes an account.
 func (s *Store) SetUserAdmin(userID string, admin bool) error {
+	s.writeMu.Lock()
 	res, err := s.db.Exec("UPDATE users SET is_admin = ? WHERE id = ?", boolInt(admin), userID)
+	s.writeMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -877,7 +918,9 @@ func (s *Store) SetUserAdmin(userID string, admin bool) error {
 
 // DeleteUser removes an account together with its tokens and playback state.
 func (s *Store) DeleteUser(userID string) error {
+	s.writeMu.Lock()
 	res, err := s.db.Exec("DELETE FROM users WHERE id = ?", userID)
+	s.writeMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -934,6 +977,8 @@ func boolInt(v bool) int {
 // RemoveLibrary deletes a library, its items and the playback state attached
 // to those items.
 func (s *Store) RemoveLibrary(id string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -1009,6 +1054,8 @@ func (s *Store) Items() ([]*model.Item, error) {
 // ReplaceItems atomically replaces the persisted catalog and records the scan
 // time. User progress lives in user_items and is unaffected.
 func (s *Store) ReplaceItems(items []*model.Item) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -1118,10 +1165,22 @@ func (s *Store) GetUserData(userID, itemID string) UserData {
 // endpoints use it so a page of N items costs one query instead of N.
 func (s *Store) UserItemData(userID string) map[string]UserData {
 	out := map[string]UserData{}
+	s.WalkUserItemData(userID, func(id string, ud UserData) bool {
+		out[id] = ud
+		return true
+	})
+	return out
+}
+
+// WalkUserItemData visits every playback row for a user without building the
+// full map. Callers that only aggregate the rows (NextUp, for example) avoid
+// an allocation proportional to the watch history. fn must not query the
+// store: with a pool of one it would wait on the connection the walk holds.
+func (s *Store) WalkUserItemData(userID string, fn func(id string, ud UserData) bool) {
 	rows, err := s.db.Query(`SELECT item_id, position_ticks, played, play_count, last_played, favorite
 		FROM user_items WHERE user_id = ?`, userID)
 	if err != nil {
-		return out
+		return
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -1138,12 +1197,13 @@ func (s *Store) UserItemData(userID string) map[string]UserData {
 		if last.Valid {
 			ud.LastPlayed, _ = time.Parse(time.RFC3339Nano, last.String)
 		}
-		out[id] = ud
+		if !fn(id, ud) {
+			return
+		}
 	}
 	if err := rows.Err(); err != nil {
 		log.Printf("Store: list user item data: %v", err)
 	}
-	return out
 }
 
 // UserItemDataFor fetches playback state for the given item ids only. List
@@ -1264,7 +1324,9 @@ func (s *Store) SetProgress(userID, itemID string, positionTicks int64, played b
 // ToggleFavorite flips the favourite flag and returns the new value. The flip
 // happens inside the statement so concurrent toggles cannot lose an update.
 func (s *Store) ToggleFavorite(userID, itemID string) bool {
-	s.write("toggle favorite", `INSERT INTO user_items(user_id, item_id, position_ticks, played, play_count, last_played, favorite)
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.writeLocked("toggle favorite", `INSERT INTO user_items(user_id, item_id, position_ticks, played, play_count, last_played, favorite)
 		VALUES(?, ?, 0, 0, 0, NULL, 1)
 		ON CONFLICT(user_id, item_id) DO UPDATE SET favorite = 1 - user_items.favorite`,
 		userID, itemID)

@@ -76,6 +76,12 @@ type Item struct {
 	Adult            bool   `json:"adult,omitempty"`
 	ExtraType        string `json:"extraType,omitempty"`
 	MetadataLanguage string `json:"metadataLanguage,omitempty"`
+
+	// SearchName and SearchSeries cache case-folded copies of Name and
+	// SeriesName. The catalog fills them during Replace; they are derived data
+	// and never persisted or sent to clients.
+	SearchName   string `json:"-"`
+	SearchSeries string `json:"-"`
 }
 
 // SortName returns the alphabetical sort key. Leading English articles are

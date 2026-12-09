@@ -339,6 +339,39 @@ func TestNextUpAdvancesAfterWatched(t *testing.T) {
 	}
 }
 
+// Watching order is not episode order: a user can mark later episodes first
+// and go back. Next up follows the highest watched episode, not the row that
+// happens to come last from the database.
+func TestNextUpAllWatchedInAnyOrder(t *testing.T) {
+	a, h := newTestAPI(t)
+	u, tok := testUser(t, a)
+	series := catalogItem(t, a, model.TypeSeries, false)
+	eps, _ := a.Catalog.Query(catalog.Query{ParentID: series.ID, Recursive: true, Types: []string{model.TypeEpisode}}, nil)
+	if len(eps) < 2 {
+		t.Skip("series needs at least two episodes")
+	}
+	sort.SliceStable(eps, func(i, j int) bool {
+		if eps[i].SeasonNumber != eps[j].SeasonNumber {
+			return eps[i].SeasonNumber < eps[j].SeasonNumber
+		}
+		return eps[i].EpisodeNumber < eps[j].EpisodeNumber
+	})
+
+	// Insert rows out of episode order: all later episodes first, then the
+	// first one. The last row then points at an early episode.
+	order := append(append([]*model.Item{}, eps[1:]...), eps[0])
+	for _, ep := range order {
+		rec := serve(t, h, http.MethodPost, "/UserPlayedItems/"+ep.ID+"?userId="+u.ID, tok, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("mark played status = %d", rec.Code)
+		}
+	}
+	if items := nextUpItems(t, h, tok, u.ID, series.ID); len(items) != 0 {
+		t.Fatalf("watched series leaked %v into Next up; last episode is %s",
+			itemIDs(items), eps[len(eps)-1].ID)
+	}
+}
+
 func TestStreamRangeAndHead(t *testing.T) {
 	a, h := newTestAPI(t)
 	_, tok := testUser(t, a)

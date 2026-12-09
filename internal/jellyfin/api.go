@@ -1107,52 +1107,63 @@ func (a *API) handleItems(w http.ResponseWriter, r *http.Request) {
 	genreNames := a.genreNamesFor(opts.genreIDs)
 	personNames := a.personNamesFor(opts.personIDs)
 	personNeedle := strings.ToLower(strings.TrimSpace(opts.person))
-	keep := func(it *model.Item) bool {
-		if !canSeeItem(u, it) {
-			return false
-		}
-		if opts.excludeIDs[it.ID] {
-			return false
-		}
-		if opts.isFavorite != nil && favIDs[it.ID] != *opts.isFavorite {
-			return false
-		}
-		if opts.isPlayed != nil && playedIDs[it.ID] != *opts.isPlayed {
-			return false
-		}
-		if len(mediaTypes) > 0 && !mediaTypeMatches(it, mediaTypes) {
-			return false
-		}
-		if len(opts.genreIDs) > 0 && !matchesGenreNames(it, genreNames) {
-			return false
-		}
-		if len(opts.personIDs) > 0 && !matchesPersonNames(it, personNames) {
-			return false
-		}
-		if personNeedle != "" && !matchesPersonName(it, personNeedle) {
-			return false
-		}
-		for _, f := range opts.filters {
-			switch strings.ToLower(f) {
-			case "isplayed":
-				if !playedIDs[it.ID] {
-					return false
-				}
-			case "isunplayed":
-				if playedIDs[it.ID] {
-					return false
-				}
-			case "isfavorite":
-				if !favIDs[it.ID] {
-					return false
-				}
-			case "isresumable":
-				if _, ok := resume[it.ID]; !ok {
-					return false
+	// Most accounts can see every library. Hoist that decision out of the
+	// per-item loop so a plain browse does not call canSeeLibrary for every
+	// candidate.
+	restrictLibraries := u != nil && !u.IsAdmin && len(u.AllowedLibraries) > 0
+	needsKeep := restrictLibraries || len(opts.excludeIDs) > 0 ||
+		opts.isFavorite != nil || opts.isPlayed != nil ||
+		len(mediaTypes) > 0 || len(opts.genreIDs) > 0 ||
+		len(opts.personIDs) > 0 || personNeedle != "" || len(opts.filters) > 0
+	var keep func(*model.Item) bool
+	if needsKeep {
+		keep = func(it *model.Item) bool {
+			if restrictLibraries && !canSeeLibrary(u, it.LibraryID) {
+				return false
+			}
+			if len(opts.excludeIDs) > 0 && opts.excludeIDs[it.ID] {
+				return false
+			}
+			if opts.isFavorite != nil && favIDs[it.ID] != *opts.isFavorite {
+				return false
+			}
+			if opts.isPlayed != nil && playedIDs[it.ID] != *opts.isPlayed {
+				return false
+			}
+			if len(mediaTypes) > 0 && !mediaTypeMatches(it, mediaTypes) {
+				return false
+			}
+			if len(opts.genreIDs) > 0 && !matchesGenreNames(it, genreNames) {
+				return false
+			}
+			if len(opts.personIDs) > 0 && !matchesPersonNames(it, personNames) {
+				return false
+			}
+			if personNeedle != "" && !matchesPersonName(it, personNeedle) {
+				return false
+			}
+			for _, f := range opts.filters {
+				switch strings.ToLower(f) {
+				case "isplayed":
+					if !playedIDs[it.ID] {
+						return false
+					}
+				case "isunplayed":
+					if playedIDs[it.ID] {
+						return false
+					}
+				case "isfavorite":
+					if !favIDs[it.ID] {
+						return false
+					}
+				case "isresumable":
+					if _, ok := resume[it.ID]; !ok {
+						return false
+					}
 				}
 			}
+			return true
 		}
-		return true
 	}
 	items, total := a.Catalog.Query(q, keep)
 	if uv == nil {
@@ -1187,18 +1198,15 @@ func pageStateIDs(cat *catalog.Catalog, items []*model.Item) []string {
 	ids := make([]string, 0, len(items))
 	for _, it := range items {
 		ids = append(ids, it.ID)
-		if it.Type != model.TypeSeries && it.Type != model.TypeSeason {
-			continue
-		}
-		for _, child := range cat.Children(it.ID) {
-			switch child.Type {
-			case model.TypeEpisode:
-				ids = append(ids, child.ID)
-			case model.TypeSeason:
-				for _, ep := range cat.Children(child.ID) {
-					if ep.Type == model.TypeEpisode {
-						ids = append(ids, ep.ID)
-					}
+		switch it.Type {
+		case model.TypeSeries:
+			for _, ep := range cat.SeriesEpisodes(it.ID) {
+				ids = append(ids, ep.ID)
+			}
+		case model.TypeSeason:
+			for _, ep := range cat.Children(it.ID) {
+				if ep.Type == model.TypeEpisode {
+					ids = append(ids, ep.ID)
 				}
 			}
 		}
@@ -1603,26 +1611,6 @@ func (a *API) handleEpisodes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, queryResult{Items: filtered[start:end], TotalRecordCount: total, StartIndex: start})
 }
 
-// seriesEpisodes resolves a series' episodes through the child index. The
-// recursive catalog query does the same thing but scans every item for each
-// series, which is the difference between O(episodes) and O(catalog) per show.
-func (a *API) seriesEpisodes(seriesID string) []*model.Item {
-	var eps []*model.Item
-	for _, child := range a.Catalog.Children(seriesID) {
-		switch child.Type {
-		case model.TypeSeason:
-			for _, ep := range a.Catalog.Children(child.ID) {
-				if ep.Type == model.TypeEpisode {
-					eps = append(eps, ep)
-				}
-			}
-		case model.TypeEpisode:
-			eps = append(eps, child)
-		}
-	}
-	return eps
-}
-
 func (a *API) handleNextUp(w http.ResponseWriter, r *http.Request) {
 	u, ok := a.resolveUser(w, r, requestUserID(r, r.PathValue("userId")))
 	if !ok {
@@ -1642,16 +1630,45 @@ func (a *API) handleNextUp(w http.ResponseWriter, r *http.Request) {
 			if !canSeeLibrary(u, lib.Library.ID) {
 				continue
 			}
-			for _, it := range a.Catalog.Children(lib.Library.ID) {
-				if it.Type == model.TypeSeries {
-					seriesList = append(seriesList, it)
-				}
-			}
+			seriesList = append(seriesList, a.Catalog.LibrarySeries(lib.Library.ID)...)
 		}
 	}
-	// One user-data query covers every episode; checking it per episode used
-	// to cost thousands of serialized lookups on the single SQLite connection.
-	uv := a.userState(u, true)
+	// Walk the user's history once instead of every episode of every series:
+	// map each watched episode to its position in the precomputed series order.
+	allowed := make(map[string]bool, len(seriesList))
+	for _, series := range seriesList {
+		allowed[series.ID] = true
+	}
+	type seriesState struct {
+		lastPlayed, inProgress int
+		activity               time.Time
+	}
+	states := make(map[string]*seriesState, len(seriesList))
+	a.Store.WalkUserItemData(u.ID, func(id string, ud store.UserData) bool {
+		if !ud.Played && ud.PositionTicks <= 0 {
+			return true
+		}
+		series, idx, ok := a.Catalog.EpisodePosition(id)
+		if !ok || !allowed[series] {
+			return true
+		}
+		st := states[series]
+		if st == nil {
+			st = &seriesState{lastPlayed: -1, inProgress: -1}
+			states[series] = st
+		}
+		if ud.Played {
+			if idx > st.lastPlayed {
+				st.lastPlayed = idx
+			}
+		} else if idx > st.inProgress {
+			st.inProgress = idx
+		}
+		if ud.LastPlayed.After(st.activity) {
+			st.activity = ud.LastPlayed
+		}
+		return true
+	})
 	// One entry per series: its next unwatched episode plus when the series was
 	// last watched. Series that were never started are skipped so this stays a
 	// "what's next" rail instead of listing every first episode, and a series
@@ -1663,35 +1680,13 @@ func (a *API) handleNextUp(w http.ResponseWriter, r *http.Request) {
 	}
 	var picked []nextUp
 	for _, series := range seriesList {
-		eps := a.seriesEpisodes(series.ID)
-		sort.SliceStable(eps, func(i, j int) bool {
-			if eps[i].SeasonNumber != eps[j].SeasonNumber {
-				return eps[i].SeasonNumber < eps[j].SeasonNumber
-			}
-			return eps[i].EpisodeNumber < eps[j].EpisodeNumber
-		})
-		lastPlayed, inProgress := -1, -1
-		var activity time.Time
-		for i, ep := range eps {
-			ud := uv.get(ep.ID)
-			if ud.Played {
-				lastPlayed = i
-			}
-			if ud.PositionTicks > 0 && !ud.Played {
-				inProgress = i
-			}
-			if (ud.Played || ud.PositionTicks > 0) && ud.LastPlayed.After(activity) {
-				activity = ud.LastPlayed
-			}
+		st := states[series.ID]
+		if st == nil || st.inProgress >= 0 || st.lastPlayed < 0 {
+			continue
 		}
-		if inProgress >= 0 {
-			continue // currently watching a mid-episode; Continue Watching owns it
-		}
-		if lastPlayed < 0 {
-			continue // never started; do not seed the first episode
-		}
-		if idx := lastPlayed + 1; idx < len(eps) {
-			picked = append(picked, nextUp{item: eps[idx], at: activity})
+		eps := a.Catalog.SeriesEpisodes(series.ID)
+		if idx := st.lastPlayed + 1; idx < len(eps) {
+			picked = append(picked, nextUp{item: eps[idx], at: st.activity})
 		}
 	}
 	sort.SliceStable(picked, func(i, j int) bool {
@@ -1707,8 +1702,12 @@ func (a *API) handleNextUp(w http.ResponseWriter, r *http.Request) {
 	total := len(out)
 	start, end := catalog.PageBounds(start, limit, total)
 	items := make([]itemDTO, 0, end-start)
-	for _, it := range out[start:end] {
-		items = append(items, a.buildItem(it, uv, false, ""))
+	if end > start {
+		page := out[start:end]
+		uv := a.userStateWithData(u, a.Store.UserItemDataFor(u.ID, pageStateIDs(a.Catalog, page)))
+		for _, it := range page {
+			items = append(items, a.buildItem(it, uv, false, ""))
+		}
 	}
 	writeJSON(w, 200, queryResult{Items: items, TotalRecordCount: total, StartIndex: start})
 }

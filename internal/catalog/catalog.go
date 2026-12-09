@@ -42,6 +42,25 @@ type Catalog struct {
 	sortedChildren map[string][]*model.Item
 	sortedSeries   map[string][]*model.Item
 	sortedLibrary  map[string][]*model.Item
+	// sortedContent is sortedAll without Video rows, backing the default
+	// root browse (four content types, videos excluded).
+	sortedContent []*model.Item
+
+	// Per-series episodes in watch order plus each episode's position. Built
+	// once per scan so NextUp does not rebuild and re-sort every show on every
+	// request.
+	seriesOrdered map[string][]*model.Item
+	episodePos    map[string]episodePosition
+
+	// Series grouped by library, so NextUp lists a library without copying and
+	// re-filtering its whole child index per request.
+	librarySeries map[string][]*model.Item
+}
+
+// episodePosition locates an episode inside its series' watch order.
+type episodePosition struct {
+	seriesID string
+	index    int
 }
 
 // New creates an empty catalog.
@@ -55,6 +74,9 @@ func New() *Catalog {
 		sortedChildren: map[string][]*model.Item{},
 		sortedSeries:   map[string][]*model.Item{},
 		sortedLibrary:  map[string][]*model.Item{},
+		seriesOrdered:  map[string][]*model.Item{},
+		episodePos:     map[string]episodePosition{},
+		librarySeries:  map[string][]*model.Item{},
 	}
 }
 
@@ -76,6 +98,8 @@ func (c *Catalog) Replace(views []*model.Library, items []*model.Item) {
 		byID[it.ID] = it
 		children[it.ParentID] = append(children[it.ParentID], it.ID)
 		lowerNames[it.ID] = strings.ToLower(it.SortName)
+		it.SearchName = strings.ToLower(it.Name)
+		it.SearchSeries = strings.ToLower(it.SeriesName)
 		for _, g := range it.Genres {
 			if name := strings.TrimSpace(g); name != "" {
 				genres[GenreKey(name)] = name
@@ -105,6 +129,50 @@ func (c *Catalog) Replace(views []*model.Library, items []*model.Item) {
 			}
 			return lowerNames[ids[i]] < lowerNames[ids[j]]
 		})
+	}
+
+	// Build the natural watch order for each series once per scan. NextUp
+	// walks this list plus the user's history instead of traversing children
+	// and sorting every show's episodes on every request.
+	seriesOrdered := make(map[string][]*model.Item)
+	episodePos := make(map[string]episodePosition)
+	for _, it := range items {
+		if it.Type != model.TypeSeries {
+			continue
+		}
+		var eps []*model.Item
+		for _, childID := range children[it.ID] {
+			child := byID[childID]
+			switch child.Type {
+			case model.TypeSeason:
+				for _, epID := range children[childID] {
+					if ep := byID[epID]; ep.Type == model.TypeEpisode {
+						eps = append(eps, ep)
+					}
+				}
+			case model.TypeEpisode:
+				eps = append(eps, child)
+			}
+		}
+		sort.SliceStable(eps, func(i, j int) bool {
+			if eps[i].SeasonNumber != eps[j].SeasonNumber {
+				return eps[i].SeasonNumber < eps[j].SeasonNumber
+			}
+			return eps[i].EpisodeNumber < eps[j].EpisodeNumber
+		})
+		seriesOrdered[it.ID] = eps
+		for i, ep := range eps {
+			episodePos[ep.ID] = episodePosition{seriesID: it.ID, index: i}
+		}
+	}
+
+	// Series grouped by library, in scan order; NextUp only needs the group,
+	// not the full child index.
+	librarySeries := make(map[string][]*model.Item)
+	for _, it := range items {
+		if it.Type == model.TypeSeries {
+			librarySeries[it.LibraryID] = append(librarySeries[it.LibraryID], it)
+		}
 	}
 
 	// Build the default SortName indexes once per scan. Browsing by the
@@ -149,6 +217,15 @@ func (c *Catalog) Replace(views []*model.Library, items []*model.Item) {
 	for _, list := range sortedLibrary {
 		sortByLowerName(list)
 	}
+	// Root browsing asks for the four content types; keep that view ready so
+	// the common case pages it without walking every item.
+	sortedContent := make([]*model.Item, 0, len(sortedAll))
+	for _, it := range sortedAll {
+		switch it.Type {
+		case model.TypeMovie, model.TypeSeries, model.TypeSeason, model.TypeEpisode:
+			sortedContent = append(sortedContent, it)
+		}
+	}
 
 	c.mu.Lock()
 	c.items = byID
@@ -162,9 +239,13 @@ func (c *Catalog) Replace(views []*model.Library, items []*model.Item) {
 	c.scanning = false
 	c.lastError = ""
 	c.sortedAll = sortedAll
+	c.sortedContent = sortedContent
 	c.sortedChildren = sortedChildren
 	c.sortedSeries = sortedSeries
 	c.sortedLibrary = sortedLibrary
+	c.seriesOrdered = seriesOrdered
+	c.episodePos = episodePos
+	c.librarySeries = librarySeries
 	c.mu.Unlock()
 }
 
@@ -285,6 +366,30 @@ func (c *Catalog) Children(parentID string) []*model.Item {
 	return out
 }
 
+// SeriesEpisodes returns a series' episodes in season/episode order. The
+// returned slice is shared with the catalog and must not be modified.
+func (c *Catalog) SeriesEpisodes(seriesID string) []*model.Item {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.seriesOrdered[seriesID]
+}
+
+// EpisodePosition locates an episode inside its series' watch order.
+func (c *Catalog) EpisodePosition(episodeID string) (seriesID string, index int, ok bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	pos, ok := c.episodePos[episodeID]
+	return pos.seriesID, pos.index, ok
+}
+
+// LibrarySeries returns a library's series in scan order. The returned slice
+// is shared with the catalog and must not be modified.
+func (c *Catalog) LibrarySeries(libraryID string) []*model.Item {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.librarySeries[libraryID]
+}
+
 // Query is a browse request. User-specific filtering happens in keep before
 // pagination so page sizes stay correct.
 type Query struct {
@@ -317,11 +422,39 @@ func (c *Catalog) Query(q Query, keep func(*model.Item) bool) ([]*model.Item, in
 		excludeSet[t] = true
 	}
 	term := strings.ToLower(q.Search)
+	// The common browse asks for the four content types and excludes only
+	// videos. A switch beats two map lookups per candidate there; other type
+	// filters still use the maps.
+	defaultTypes := len(q.Types) == 4 &&
+		typeSet[model.TypeMovie] && typeSet[model.TypeSeries] &&
+		typeSet[model.TypeSeason] && typeSet[model.TypeEpisode]
+	singleExclude := ""
+	if len(q.ExcludeTypes) == 1 {
+		singleExclude = q.ExcludeTypes[0]
+	}
+	// Default root browse: the precomputed content view already contains
+	// exactly the requested rows, so no per-candidate pass is needed.
+	if q.ParentID == "" && isSortNameSort(q.SortBy) && defaultTypes &&
+		(len(q.ExcludeTypes) == 0 || (len(q.ExcludeTypes) == 1 && singleExclude == model.TypeVideo)) &&
+		keep == nil && term == "" && len(q.Genres) == 0 && len(q.Years) == 0 &&
+		q.IsFolder == nil && len(q.IDs) == 0 {
+		return c.pageContentLocked(q), len(c.sortedContent)
+	}
 	match := func(it *model.Item) bool {
-		if len(typeSet) > 0 && !typeSet[it.Type] {
+		if defaultTypes {
+			switch it.Type {
+			case model.TypeMovie, model.TypeSeries, model.TypeSeason, model.TypeEpisode:
+			default:
+				return false
+			}
+		} else if len(typeSet) > 0 && !typeSet[it.Type] {
 			return false
 		}
-		if excludeSet[it.Type] {
+		if singleExclude != "" {
+			if it.Type == singleExclude {
+				return false
+			}
+		} else if len(excludeSet) > 0 && excludeSet[it.Type] {
 			return false
 		}
 		if q.IsFolder != nil {
@@ -458,6 +591,24 @@ func (c *Catalog) pageSortedLocked(sorted []*model.Item, q Query, match func(*mo
 		}
 	}
 	return out, total
+}
+
+// pageContentLocked pages the precomputed default content view. It allocates
+// only the returned page, mirroring pageSortedLocked's bounds handling.
+func (c *Catalog) pageContentLocked(q Query) []*model.Item {
+	start, end := PageBounds(q.Start, q.Limit, len(c.sortedContent))
+	if start >= end {
+		return nil
+	}
+	out := make([]*model.Item, 0, end-start)
+	if q.Desc {
+		last := len(c.sortedContent) - 1
+		for i := last - start; i > last-end; i-- {
+			out = append(out, c.sortedContent[i])
+		}
+		return out
+	}
+	return append(out, c.sortedContent[start:end]...)
 }
 
 // topK returns the indices of the k best items under ord, in order. A binary
@@ -651,16 +802,22 @@ func mapItems(byID map[string]*model.Item, ids []string) []*model.Item {
 	return out
 }
 
-// matchSearch expects term to be lower cased by the caller so a browse query
-// does not lowercase it once per item.
+// matchSearch expects term to be lower cased by the caller. Name and series
+// name are folded once per scan into fields on the item, so a query does not
+// allocate a lower-cased copy per candidate.
 func matchSearch(it *model.Item, term string) bool {
-	if strings.Contains(strings.ToLower(it.Name), term) {
+	name := it.SearchName
+	if name == "" {
+		name = strings.ToLower(it.Name)
+	}
+	if strings.Contains(name, term) {
 		return true
 	}
-	if it.SeriesName != "" && strings.Contains(strings.ToLower(it.SeriesName), term) {
-		return true
+	series := it.SearchSeries
+	if series == "" && it.SeriesName != "" {
+		series = strings.ToLower(it.SeriesName)
 	}
-	return false
+	return series != "" && strings.Contains(series, term)
 }
 
 // All returns every item (used by admin statistics).
