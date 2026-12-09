@@ -540,7 +540,8 @@ img {
 .hero-dots {
   position: absolute;
   right: max(var(--gutter), calc((100% - 1600px) / 2 + var(--gutter)));
-  bottom: 34px;
+  /* Clear of the row header, which tucks 46px up under the hero. */
+  bottom: 60px;
   display: flex;
   gap: 8px;
 }
@@ -1297,6 +1298,7 @@ select option:disabled {
 .detail-page {
   position: relative;
   min-height: 100dvh;
+  margin-top: calc(var(--header-h) * -1);
   padding-top: var(--header-h);
   padding-bottom: 90px;
 }
@@ -1799,7 +1801,7 @@ select option:disabled {
   font-size: 13px;
   font-weight: 550;
   color: rgba(255, 255, 255, 0.86);
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 .fact strong a {
   color: inherit;
@@ -1951,6 +1953,10 @@ select option:disabled {
 }
 .search-results {
   padding-bottom: 40px;
+  transition: opacity 0.15s ease;
+}
+.search-results.is-loading {
+  opacity: 0.55;
 }
 .result-group {
   margin-bottom: 40px;
@@ -3759,7 +3765,7 @@ select option:disabled {
   }
   .hero-dots {
     right: 18px;
-    bottom: 18px;
+    bottom: 44px;
   }
   .home-rows {
     margin-top: -28px;

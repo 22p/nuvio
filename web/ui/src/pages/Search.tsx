@@ -181,7 +181,7 @@ export function SearchPage() {
             <p>{t("Search matches titles, series and episode names.")}</p>
           </div>
         </div>
-      ) : loading ? (
+      ) : loading && results.length === 0 ? (
         <div className="grid">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="skeleton skeleton-poster" />
@@ -190,7 +190,10 @@ export function SearchPage() {
       ) : !hasResults ? (
         <EmptyState title={t("No results")} description={t("Nothing matches “{0}”.", { 0: query.trim() })} />
       ) : (
-        <div className="search-results">
+        // Keep the current results mounted while the next query loads; swapping
+        // them for skeletons collapses the page and throws away the scroll
+        // position on every keystroke.
+        <div className={`search-results${loading ? ' is-loading' : ''}`}>
           {grouped.movies.length > 0 && (
             <ResultGroup title={t("Movies")} items={grouped.movies} />
           )}
