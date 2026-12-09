@@ -34,16 +34,27 @@ type Catalog struct {
 	lastScan   time.Time
 	lastError  string
 	scanned    int
+
+	// Pre-sorted views used by the default SortName path. They are rebuilt on
+	// Replace and never mutated afterwards, so Query can walk them without
+	// allocating or sorting per request.
+	sortedAll      []*model.Item
+	sortedChildren map[string][]*model.Item
+	sortedSeries   map[string][]*model.Item
+	sortedLibrary  map[string][]*model.Item
 }
 
 // New creates an empty catalog.
 func New() *Catalog {
 	return &Catalog{
-		items:      map[string]*model.Item{},
-		children:   map[string][]string{},
-		lowerNames: map[string]string{},
-		genres:     map[string]string{},
-		persons:    map[string]model.Person{},
+		items:          map[string]*model.Item{},
+		children:       map[string][]string{},
+		lowerNames:     map[string]string{},
+		genres:         map[string]string{},
+		persons:        map[string]model.Person{},
+		sortedChildren: map[string][]*model.Item{},
+		sortedSeries:   map[string][]*model.Item{},
+		sortedLibrary:  map[string][]*model.Item{},
 	}
 }
 
@@ -95,6 +106,50 @@ func (c *Catalog) Replace(views []*model.Library, items []*model.Item) {
 			return lowerNames[ids[i]] < lowerNames[ids[j]]
 		})
 	}
+
+	// Build the default SortName indexes once per scan. Browsing by the
+	// default sort then walks a ready-made slice instead of sorting every
+	// request.
+	sortedAll := make([]*model.Item, 0, len(items))
+	sortedSeries := map[string][]*model.Item{}
+	sortedLibrary := map[string][]*model.Item{}
+	for _, it := range items {
+		sortedAll = append(sortedAll, it)
+		if it.Type == model.TypeEpisode && it.SeriesID != "" {
+			sortedSeries[it.SeriesID] = append(sortedSeries[it.SeriesID], it)
+		}
+		if it.Type != model.TypeSeason {
+			sortedLibrary[it.LibraryID] = append(sortedLibrary[it.LibraryID], it)
+		}
+	}
+	sortedChildren := make(map[string][]*model.Item, len(children))
+	for parent, ids := range children {
+		list := make([]*model.Item, 0, len(ids))
+		for _, id := range ids {
+			list = append(list, byID[id])
+		}
+		sortedChildren[parent] = list
+	}
+	sortByLowerName := func(list []*model.Item) {
+		sort.Slice(list, func(i, j int) bool {
+			a, b := list[i], list[j]
+			if ka, kb := lowerNames[a.ID], lowerNames[b.ID]; ka != kb {
+				return ka < kb
+			}
+			return a.ID < b.ID
+		})
+	}
+	sortByLowerName(sortedAll)
+	for _, list := range sortedChildren {
+		sortByLowerName(list)
+	}
+	for _, list := range sortedSeries {
+		sortByLowerName(list)
+	}
+	for _, list := range sortedLibrary {
+		sortByLowerName(list)
+	}
+
 	c.mu.Lock()
 	c.items = byID
 	c.children = children
@@ -106,6 +161,10 @@ func (c *Catalog) Replace(views []*model.Library, items []*model.Item) {
 	c.lastScan = time.Now()
 	c.scanning = false
 	c.lastError = ""
+	c.sortedAll = sortedAll
+	c.sortedChildren = sortedChildren
+	c.sortedSeries = sortedSeries
+	c.sortedLibrary = sortedLibrary
 	c.mu.Unlock()
 }
 
@@ -248,7 +307,7 @@ type Query struct {
 func (c *Catalog) Query(q Query, keep func(*model.Item) bool) ([]*model.Item, int) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	candidates := c.candidatesLocked(q)
+
 	typeSet := map[string]bool{}
 	for _, t := range q.Types {
 		typeSet[t] = true
@@ -257,25 +316,22 @@ func (c *Catalog) Query(q Query, keep func(*model.Item) bool) ([]*model.Item, in
 	for _, t := range q.ExcludeTypes {
 		excludeSet[t] = true
 	}
-	// Reuse the candidate backing array for filtering: at most one write per
-	// read, so no second full-size slice is needed.
-	matched := candidates[:0]
 	term := strings.ToLower(q.Search)
-	for _, it := range candidates {
+	match := func(it *model.Item) bool {
 		if len(typeSet) > 0 && !typeSet[it.Type] {
-			continue
+			return false
 		}
 		if excludeSet[it.Type] {
-			continue
+			return false
 		}
 		if q.IsFolder != nil {
 			isFolder := it.Type == model.TypeSeries || it.Type == model.TypeSeason
 			if isFolder != *q.IsFolder {
-				continue
+				return false
 			}
 		}
 		if term != "" && !matchSearch(it, term) {
-			continue
+			return false
 		}
 		if len(q.Genres) > 0 {
 			found := false
@@ -291,7 +347,7 @@ func (c *Catalog) Query(q Query, keep func(*model.Item) bool) ([]*model.Item, in
 				}
 			}
 			if !found {
-				continue
+				return false
 			}
 		}
 		if len(q.Years) > 0 {
@@ -303,13 +359,28 @@ func (c *Catalog) Query(q Query, keep func(*model.Item) bool) ([]*model.Item, in
 				}
 			}
 			if !found {
-				continue
+				return false
 			}
 		}
-		if keep != nil && !keep(it) {
-			continue
+		return keep == nil || keep(it)
+	}
+
+	// Default sort: walk the pre-sorted view and page in one pass. This
+	// avoids the per-request sort and the full-size candidate copy.
+	if isSortNameSort(q.SortBy) {
+		if sorted, ok := c.sortedCandidatesLocked(q); ok {
+			return c.pageSortedLocked(sorted, q, match)
 		}
-		matched = append(matched, it)
+	}
+
+	candidates := c.candidatesLocked(q)
+	// Reuse the candidate backing array for filtering: at most one write per
+	// read, so no second full-size slice is needed.
+	matched := candidates[:0]
+	for _, it := range candidates {
+		if match(it) {
+			matched = append(matched, it)
+		}
 	}
 	total := len(matched)
 	start, end := PageBounds(q.Start, q.Limit, total)
@@ -317,6 +388,76 @@ func (c *Catalog) Query(q Query, keep func(*model.Item) bool) ([]*model.Item, in
 		return []*model.Item{}, total
 	}
 	return c.sortedPage(matched, q.SortBy, q.Desc, start, end), total
+}
+
+func isSortNameSort(sortBy string) bool {
+	return sortBy == "" || strings.EqualFold(sortBy, "sortname")
+}
+
+// sortedCandidatesLocked returns the pre-sorted view matching q. The result is
+// shared and must not be mutated. ok is false when the query needs a custom
+// order (explicit ids or a non-default sort).
+func (c *Catalog) sortedCandidatesLocked(q Query) (items []*model.Item, ok bool) {
+	if len(q.IDs) > 0 {
+		return nil, false
+	}
+	if q.ParentID == "" {
+		return c.sortedAll, true
+	}
+	if _, ok := c.items[q.ParentID]; !ok {
+		// Library view.
+		if q.Recursive {
+			return c.sortedLibrary[q.ParentID], true
+		}
+		return c.sortedChildren[q.ParentID], true
+	}
+	parent := c.items[q.ParentID]
+	if q.Recursive && parent.Type == model.TypeSeries {
+		return c.sortedSeries[parent.ID], true
+	}
+	return c.sortedChildren[parent.ID], true
+}
+
+// pageSortedLocked filters an already sorted list and returns one page plus
+// the total match count. It allocates only the output page.
+func (c *Catalog) pageSortedLocked(sorted []*model.Item, q Query, match func(*model.Item) bool) ([]*model.Item, int) {
+	start := q.Start
+	if start < 0 {
+		start = 0
+	}
+	limit := q.Limit
+	capHint := 0
+	if limit > 0 {
+		capHint = limit
+		if remaining := len(sorted) - start; remaining < capHint {
+			capHint = remaining
+		}
+		if capHint < 0 {
+			capHint = 0
+		}
+	}
+	out := make([]*model.Item, 0, capHint)
+	total := 0
+	add := func(it *model.Item) {
+		if total >= start && (limit <= 0 || len(out) < limit) {
+			out = append(out, it)
+		}
+		total++
+	}
+	if q.Desc {
+		for i := len(sorted) - 1; i >= 0; i-- {
+			if it := sorted[i]; match(it) {
+				add(it)
+			}
+		}
+		return out, total
+	}
+	for _, it := range sorted {
+		if match(it) {
+			add(it)
+		}
+	}
+	return out, total
 }
 
 // topK returns the indices of the k best items under ord, in order. A binary

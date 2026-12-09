@@ -149,14 +149,6 @@ type Library struct {
 	AddedAt time.Time `json:"addedAt"`
 }
 
-// Progress tracks a user's position inside an item.
-type Progress struct {
-	PositionTicks int64     `json:"positionTicks"`
-	Played        bool      `json:"played"`
-	PlayCount     int       `json:"playCount"`
-	LastPlayed    time.Time `json:"lastPlayed"`
-}
-
 // User is a local server account. The web UI and native Jellyfin clients share
 // the same accounts.
 type User struct {
@@ -169,12 +161,11 @@ type User struct {
 	CreatedAt    time.Time `json:"createdAt"`
 	// AllowedLibraries limits which libraries a user can browse. Empty means
 	// every library; administrators always see everything.
-	AllowedLibraries []string             `json:"allowedLibraries,omitempty"`
-	AllowTranscode   bool                 `json:"allowTranscode"`
-	AllowRemux       bool                 `json:"allowRemux"`
-	Played           map[string]bool      `json:"played,omitempty"`
-	Progress         map[string]*Progress `json:"progress,omitempty"`
-	Favorites        map[string]bool      `json:"favorites,omitempty"`
+	AllowedLibraries []string        `json:"allowedLibraries,omitempty"`
+	AllowTranscode   bool            `json:"allowTranscode"`
+	AllowRemux       bool            `json:"allowRemux"`
+	Played           map[string]bool `json:"played,omitempty"`
+	Favorites        map[string]bool `json:"favorites,omitempty"`
 }
 
 // ServerSettings are administrative knobs persisted with the store.

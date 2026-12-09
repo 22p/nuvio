@@ -1146,6 +1146,54 @@ func (s *Store) UserItemData(userID string) map[string]UserData {
 	return out
 }
 
+// UserItemDataFor fetches playback state for the given item ids only. List
+// endpoints know their page ids, so they no longer have to read the user's
+// entire watch history on every request.
+func (s *Store) UserItemDataFor(userID string, ids []string) map[string]UserData {
+	out := make(map[string]UserData, len(ids))
+	if userID == "" || len(ids) == 0 {
+		return out
+	}
+	const chunk = 400
+	for start := 0; start < len(ids); start += chunk {
+		end := start + chunk
+		if end > len(ids) {
+			end = len(ids)
+		}
+		args := make([]any, 0, 1+end-start)
+		args = append(args, userID)
+		marks := make([]string, 0, end-start)
+		for _, id := range ids[start:end] {
+			args = append(args, id)
+			marks = append(marks, "?")
+		}
+		query := `SELECT item_id, position_ticks, played, play_count, last_played, favorite
+			FROM user_items WHERE user_id = ? AND item_id IN (` + strings.Join(marks, ",") + `)`
+		rows, err := s.db.Query(query, args...)
+		if err != nil {
+			continue
+		}
+		for rows.Next() {
+			var id string
+			var ud UserData
+			var played, playCount, favorite int
+			var last sql.NullString
+			if rows.Scan(&id, &ud.PositionTicks, &played, &playCount, &last, &favorite) != nil {
+				continue
+			}
+			ud.Played = played == 1
+			ud.PlayCount = playCount
+			ud.Favorite = favorite == 1
+			if last.Valid {
+				ud.LastPlayed, _ = time.Parse(time.RFC3339Nano, last.String)
+			}
+			out[id] = ud
+		}
+		rows.Close()
+	}
+	return out
+}
+
 // SetPlayed marks an item watched/unwatched.
 func (s *Store) SetPlayed(userID, itemID string, played bool) {
 	playedInt := 0
@@ -1235,31 +1283,25 @@ func (s *Store) SetFavorite(userID, itemID string, fav bool) {
 		userID, itemID, f)
 }
 
-// Resumable returns item ids watched by the user that still have progress.
-func (s *Store) Resumable(userID string) map[string]model.Progress {
-	out := map[string]model.Progress{}
-	rows, err := s.db.Query(`SELECT item_id, position_ticks, played, play_count, last_played
-		FROM user_items WHERE user_id = ? AND position_ticks > 0 AND played = 0`, userID)
+// ResumableIDs returns in-progress item ids, newest first. Only ids are read;
+// the caller resolves items through the catalog and applies its own filters.
+func (s *Store) ResumableIDs(userID string) []string {
+	out := []string{}
+	rows, err := s.db.Query(`SELECT item_id FROM user_items
+		WHERE user_id = ? AND position_ticks > 0 AND played = 0
+		ORDER BY last_played DESC`, userID)
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id string
-		var p model.Progress
-		var played int
-		var last sql.NullString
-		if err := rows.Scan(&id, &p.PositionTicks, &played, &p.PlayCount, &last); err != nil {
-			continue
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
 		}
-		p.Played = played == 1
-		if last.Valid {
-			p.LastPlayed, _ = time.Parse(time.RFC3339Nano, last.String)
-		}
-		out[id] = p
 	}
 	if err := rows.Err(); err != nil {
-		log.Printf("Store: list resumable items: %v", err)
+		log.Printf("Store: list resumable ids: %v", err)
 	}
 	return out
 }

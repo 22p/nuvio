@@ -1079,22 +1079,26 @@ func (a *API) handleItems(w http.ResponseWriter, r *http.Request) {
 	if len(q.Types) == 0 {
 		q.ExcludeTypes = append(q.ExcludeTypes, model.TypeVideo)
 	}
-	// One query supplies the played, favourite and resume sets. The same
-	// snapshot is reused by the DTO builder below, so a page costs one user
-	// query instead of one per item.
-	uv := a.userState(u, true)
-	userData := uv.loadAll()
-	playedIDs := make(map[string]bool, len(userData))
-	favIDs := make(map[string]bool, len(userData))
-	resume := make(map[string]bool, len(userData))
-	for id, ud := range userData {
-		if ud.Played {
-			playedIDs[id] = true
-		} else if ud.PositionTicks > 0 {
-			resume[id] = true
-		}
-		if ud.Favorite {
-			favIDs[id] = true
+	// Only state-dependent filters need the whole history. Plain browsing
+	// loads state for the returned page after the catalog query.
+	needsState := opts.isFavorite != nil || opts.isPlayed != nil || hasUserStateFilter(opts.filters)
+	var uv *userState
+	var playedIDs, favIDs, resume map[string]bool
+	if needsState {
+		uv = a.userState(u, true)
+		userData := uv.loadAll()
+		playedIDs = make(map[string]bool, len(userData))
+		favIDs = make(map[string]bool, len(userData))
+		resume = make(map[string]bool, len(userData))
+		for id, ud := range userData {
+			if ud.Played {
+				playedIDs[id] = true
+			} else if ud.PositionTicks > 0 {
+				resume[id] = true
+			}
+			if ud.Favorite {
+				favIDs[id] = true
+			}
 		}
 	}
 	// Resolve the filters once: keep runs for every candidate, so building
@@ -1151,6 +1155,13 @@ func (a *API) handleItems(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	items, total := a.Catalog.Query(q, keep)
+	if uv == nil {
+		if opts.userData {
+			uv = a.userStateWithData(u, a.Store.UserItemDataFor(u.ID, pageStateIDs(a.Catalog, items)))
+		} else {
+			uv = a.userState(nil, false)
+		}
+	}
 	out := make([]itemDTO, 0, len(items))
 	for _, it := range items {
 		dto := a.buildItem(it, uv, false, "")
@@ -1168,6 +1179,41 @@ func (a *API) handleItems(w http.ResponseWriter, r *http.Request) {
 		total = 0
 	}
 	writeJSON(w, 200, queryResult{Items: out, TotalRecordCount: total, StartIndex: q.Start})
+}
+
+// pageStateIDs expands series and season rows to their episodes, because
+// UserData for a folder reports how many of its episodes were watched.
+func pageStateIDs(cat *catalog.Catalog, items []*model.Item) []string {
+	ids := make([]string, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+		if it.Type != model.TypeSeries && it.Type != model.TypeSeason {
+			continue
+		}
+		for _, child := range cat.Children(it.ID) {
+			switch child.Type {
+			case model.TypeEpisode:
+				ids = append(ids, child.ID)
+			case model.TypeSeason:
+				for _, ep := range cat.Children(child.ID) {
+					if ep.Type == model.TypeEpisode {
+						ids = append(ids, ep.ID)
+					}
+				}
+			}
+		}
+	}
+	return ids
+}
+
+func hasUserStateFilter(filters []string) bool {
+	for _, f := range filters {
+		switch strings.ToLower(f) {
+		case "isplayed", "isunplayed", "isfavorite", "isresumable":
+			return true
+		}
+	}
+	return false
 }
 
 func (a *API) handleSuggestions(w http.ResponseWriter, r *http.Request) {
@@ -1205,7 +1251,7 @@ func (a *API) handleSuggestions(w http.ResponseWriter, r *http.Request) {
 	items, total := a.Catalog.Query(q, func(it *model.Item) bool {
 		return canSeeItem(u, it)
 	})
-	uv := a.userState(u, true)
+	uv := a.userStateWithData(u, a.Store.UserItemDataFor(u.ID, pageStateIDs(a.Catalog, items)))
 	out := make([]itemDTO, 0, len(items))
 	for _, it := range items {
 		out = append(out, a.buildItem(it, uv, false, ""))
@@ -1236,11 +1282,11 @@ func (a *API) handleResume(w http.ResponseWriter, r *http.Request) {
 	excludeTypes := splitList(v.Get("excludeItemTypes"))
 	mediaTypes := lowerList(splitList(v.Get("mediaTypes")))
 	search := strings.ToLower(v.Get("searchTerm"))
-	resume := a.Store.Resumable(u.ID)
+	resume := a.Store.ResumableIDs(u.ID)
 	list := make([]*model.Item, 0, len(resume))
-	for id, p := range resume {
+	for _, id := range resume {
 		it, ok := a.Catalog.Get(normalizeID(id))
-		if !ok || p.PositionTicks == 0 || !canSeeItem(u, it) {
+		if !ok || !canSeeItem(u, it) {
 			continue
 		}
 		if it.Type != model.TypeMovie && it.Type != model.TypeEpisode {
@@ -1263,14 +1309,11 @@ func (a *API) handleResume(w http.ResponseWriter, r *http.Request) {
 		}
 		list = append(list, it)
 	}
-	sort.Slice(list, func(i, j int) bool {
-		return resume[list[i].ID].LastPlayed.After(resume[list[j].ID].LastPlayed)
-	})
 	start := hls.ParseInt(v.Get("startIndex"), 0)
 	limit := hls.ParseInt(v.Get("limit"), 20)
 	total := len(list)
 	start, end := catalog.PageBounds(start, limit, total)
-	uv := a.userState(u, true)
+	uv := a.userStateWithData(u, a.Store.UserItemDataFor(u.ID, pageStateIDs(a.Catalog, list[start:end])))
 	out := make([]itemDTO, 0, end-start)
 	for _, it := range list[start:end] {
 		out = append(out, a.buildItem(it, uv, false, ""))

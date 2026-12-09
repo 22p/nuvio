@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -107,7 +108,7 @@ func TestProgressStateMachine(t *testing.T) {
 	if !ud.Played || ud.PositionTicks != 1_000_000 || ud.PlayCount != 1 {
 		t.Fatalf("progress report cleared played: %+v", ud)
 	}
-	if _, ok := s.Resumable(u.ID)["m"]; ok {
+	if slices.Contains(s.ResumableIDs(u.ID), "m") {
 		t.Fatal("played item must not be resumable")
 	}
 	// Un-watching explicitly clears the flag and progress can resume again.
@@ -117,7 +118,7 @@ func TestProgressStateMachine(t *testing.T) {
 	if ud.Played || ud.PositionTicks != 1_000_000 || ud.PlayCount != 1 {
 		t.Fatalf("unwatch state: %+v", ud)
 	}
-	if _, ok := s.Resumable(u.ID)["m"]; !ok {
+	if !slices.Contains(s.ResumableIDs(u.ID), "m") {
 		t.Fatal("resumable item missing")
 	}
 	s.SetPlayed(u.ID, "m", true)

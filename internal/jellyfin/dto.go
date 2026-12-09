@@ -32,6 +32,18 @@ func (a *API) userState(u *model.User, bulk bool) *userState {
 	return &userState{a: a, user: u, userID: u.ID, bulk: bulk}
 }
 
+// userStateWithData preloads the per-item state for one page, so buildItem
+// never falls back to a per-item query.
+func (a *API) userStateWithData(u *model.User, data map[string]store.UserData) *userState {
+	if u == nil {
+		return &userState{a: a}
+	}
+	if data == nil {
+		data = map[string]store.UserData{}
+	}
+	return &userState{a: a, user: u, userID: u.ID, bulk: true, cache: data}
+}
+
 func (s *userState) get(itemID string) store.UserData {
 	if s == nil || s.userID == "" {
 		return store.UserData{}
