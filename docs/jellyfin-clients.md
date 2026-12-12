@@ -47,7 +47,7 @@ Authorization: MediaBrowser Token="<token>"
 | 浏览 | `/UserViews`、`/Items`、`/Items/Latest`、`/UserItems/Resume`、`/Items/{id}`、`/Items/{id}/Similar`、`/Genres`、`/Persons` |
 | 剧集 | `/Shows/{id}/Seasons`、`/Shows/{id}/Episodes`、`/Shows/NextUp` |
 | 播放 | `/Items/{id}/PlaybackInfo`、`/Videos/{id}/stream`、`/Videos/{id}/master.m3u8`、HLS 分片、字幕 |
-| 进度 | `/Sessions/Playing`、`/Sessions/Playing/Progress`、`/Sessions/Playing/Stopped`、`/Sessions/Capabilities/Full` |
+| 进度 | `/Sessions/Playing`、`/Sessions/Playing/Progress`、`/Sessions/Playing/Stopped`、`/Sessions/Playing/Ping`、`/Sessions/Capabilities/Full` |
 | 用户数据 | `/UserPlayedItems/{itemId}`、`/UserFavoriteItems/{itemId}`、`/UserItems/{itemId}/UserData` |
 | 图片 | `/Items/{id}/Images/{Primary|Backdrop|Logo|Thumb}` |
 | 花絮 | `/Items/{id}/SpecialFeatures` |
@@ -78,6 +78,8 @@ Jellyfin 12.4 的 `MediaSourceInfo` 没有 `DirectStreamUrl`；直连地址由�
 `/Videos/{id}/stream` 和 `stream.{container}` 和 Jellyfin 一样是匿名的：不需要 `ApiKey`，也不校验 `Authorization`，客户端可以把裸 URL 交给系统播放器。item id 是唯一凭证，知道 id 就能下载；HLS（master/main/init/分片）仍然需要 token。
 
 `/Videos/{id}/master.m3u8`、`main.m3u8`、`init.mp4`、HLS 分片和字幕都需要鉴权。HLS 的分片地址由服务端在播放列表里写入 `ApiKey`，客户端必须保留相对 URL 的 query；自己重拼分片地址并丢掉 query 的客户端会收到 401。
+
+暂停或缓冲期间没有进度和分片请求时，客户端可以调用 `POST /Sessions/Playing/Ping?playSessionId=...` 保活转码会话；它只刷新空闲计时器，不写播放进度。该端点和其他播放上报一样需要鉴权，未知的 `playSessionId` 也返回 `204`（不会报错）。
 
 ## 下载与离线
 

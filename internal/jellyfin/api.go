@@ -1965,6 +1965,9 @@ func (a *API) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) handlePing(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.requireUser(w, r); !ok {
+		return
+	}
 	playSessionID := queryValues(r).Get("playSessionId")
 	if playSessionID == "" {
 		writeError(w, 400, "playSessionId is required")

@@ -987,6 +987,25 @@ export function PlayerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing])
 
+  // Ping keeps a paused or buffering transcode alive. Progress stops while the
+  // media is paused and hls.js stops requesting segments once its buffer is
+  // full, so without this the server suspends the session after 90 idle
+  // seconds and resuming has to restart ffmpeg.
+  const pingSession = (sid: string) => {
+    fetch(`/Sessions/Playing/Ping?playSessionId=${encodeURIComponent(sid)}`, {
+      method: 'POST',
+      keepalive: true,
+      headers: { Authorization: authorizationHeader(getToken()) },
+    }).catch(() => {})
+  }
+
+  useEffect(() => {
+    if (!sessionId || mode !== 'hls' || playing || ended || error) return
+    const timer = window.setInterval(() => pingSession(sessionId), 30000)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId, mode, playing, ended, error])
+
   useEffect(() => {
     if (!playing) return
     if (startedRef.current) return
