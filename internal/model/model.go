@@ -29,6 +29,7 @@ type Item struct {
 	ID             string   `json:"id"`
 	Type           string   `json:"type"`
 	Name           string   `json:"name"`
+	OriginalTitle  string   `json:"originalTitle,omitempty"`
 	SortName       string   `json:"sortName"`
 	Overview       string   `json:"overview"`
 	Year           int      `json:"year"`
@@ -38,6 +39,19 @@ type Item struct {
 	RuntimeTicks   int64    `json:"runtimeTicks"`
 	Genres         []string `json:"genres,omitempty"`
 	Taglines       []string `json:"taglines,omitempty"`
+
+	// Status is the Jellyfin series status: Continuing, Ended or Unreleased.
+	// It is empty for movies and episodes.
+	Status string `json:"status,omitempty"`
+
+	// Studios holds production companies from TMDb.
+	Studios []string `json:"studios,omitempty"`
+
+	// Countries lists the production countries from TMDb.
+	Countries []string `json:"countries,omitempty"`
+
+	// Tags holds TMDb keywords, exposed to clients as Jellyfin Tags.
+	Tags []string `json:"tags,omitempty"`
 
 	LibraryID     string `json:"libraryId"`
 	ParentID      string `json:"parentId"`
@@ -71,6 +85,7 @@ type Item struct {
 
 	TMDBID           int    `json:"tmdbId,omitempty"`
 	IMDBID           string `json:"imdbId,omitempty"`
+	TVDBID           int    `json:"tvdbId,omitempty"`
 	TMDBVersion      int    `json:"tmdbVersion,omitempty"`
 	MetadataSource   string `json:"metadataSource,omitempty"`
 	Adult            bool   `json:"adult,omitempty"`

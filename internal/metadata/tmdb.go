@@ -21,8 +21,8 @@ import (
 )
 
 // metadataVersion marks items enriched with the current field set. Bump it
-// when a new TMDb field is added so existing libraries refresh once.
-const metadataVersion = 5
+// when that field set changes so existing libraries refresh once.
+const metadataVersion = 7
 
 // minMatchScore is the confidence a candidate needs before it is applied.
 // A year match alone (3) is not enough, and a partial name plus a year (5) is.
@@ -79,7 +79,13 @@ type searchResult struct {
 	Popularity    float64 `json:"popularity"`
 	Runtime       int     `json:"runtime"`
 	GenreIDs      []int   `json:"genre_ids"`
+	Tagline       string  `json:"tagline"`
+	Status        string  `json:"status"`
+	Studios       []string
+	Countries     []string
+	Keywords      []string
 	IMDBID        string
+	TVDBID        int
 	Certification string
 	Adult         bool `json:"adult"`
 }
@@ -327,11 +333,31 @@ type detailsResponse struct {
 	FirstAirDate  string  `json:"first_air_date"`
 	VoteAverage   float64 `json:"vote_average"`
 	Runtime       int     `json:"runtime"`
+	Tagline       string  `json:"tagline"`
+	Status        string  `json:"status"`
 	Genres        []struct {
 		ID int `json:"id"`
 	} `json:"genres"`
+	ProductionCompanies []struct {
+		ID   int    `json:"id"`
+		Name string `json:"name"`
+	} `json:"production_companies"`
+	ProductionCountries []struct {
+		Code string `json:"iso_3166_1"`
+		Name string `json:"name"`
+	} `json:"production_countries"`
+	// Movies return keywords.keywords, series return keywords.results.
+	Keywords struct {
+		Keywords []struct {
+			Name string `json:"name"`
+		} `json:"keywords"`
+		Results []struct {
+			Name string `json:"name"`
+		} `json:"results"`
+	} `json:"keywords"`
 	ExternalIDs struct {
 		IMDBID string `json:"imdb_id"`
+		TVDBID int    `json:"tvdb_id"`
 	} `json:"external_ids"`
 	ContentRatings struct {
 		Results []struct {
@@ -360,9 +386,9 @@ func (e *Enricher) details(ctx context.Context, kind string, id int) *searchResu
 	q.Set("language", e.Language)
 	// Certifications and the IMDb id are not part of the search response.
 	if kind == "tv" {
-		q.Set("append_to_response", "external_ids,content_ratings")
+		q.Set("append_to_response", "external_ids,content_ratings,keywords")
 	} else {
-		q.Set("append_to_response", "external_ids,release_dates")
+		q.Set("append_to_response", "external_ids,release_dates,keywords")
 	}
 	var out detailsResponse
 	if err := e.getJSON(ctx, fmt.Sprintf("/%s/%d?%s", kind, id, q.Encode()), &out); err != nil {
@@ -381,12 +407,45 @@ func (e *Enricher) details(ctx context.Context, kind string, id int) *searchResu
 		FirstAirDate:  out.FirstAirDate,
 		VoteAverage:   out.VoteAverage,
 		Runtime:       out.Runtime,
+		Tagline:       strings.TrimSpace(out.Tagline),
+		Status:        strings.TrimSpace(out.Status),
 		IMDBID:        out.ExternalIDs.IMDBID,
+		TVDBID:        out.ExternalIDs.TVDBID,
 		Certification: e.certification(kind, &out),
 		Adult:         out.Adult,
 	}
 	for _, g := range out.Genres {
 		res.GenreIDs = append(res.GenreIDs, g.ID)
+	}
+	for _, c := range out.ProductionCompanies {
+		if name := strings.TrimSpace(c.Name); name != "" {
+			res.Studios = append(res.Studios, name)
+		}
+	}
+	for _, c := range out.ProductionCountries {
+		if name := strings.TrimSpace(c.Name); name != "" {
+			res.Countries = append(res.Countries, name)
+		}
+	}
+	addKeyword := func(name string) {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return
+		}
+		for _, existing := range res.Keywords {
+			if existing == name {
+				return
+			}
+		}
+		if len(res.Keywords) < 20 {
+			res.Keywords = append(res.Keywords, name)
+		}
+	}
+	for _, k := range out.Keywords.Keywords {
+		addKeyword(k.Name)
+	}
+	for _, k := range out.Keywords.Results {
+		addKeyword(k.Name)
 	}
 	return res
 }
@@ -588,6 +647,43 @@ func yearOf(values ...string) int {
 	return 0
 }
 
+// premiereDate returns the first full YYYY-MM-DD value and its year. TMDb
+// occasionally omits the day, in which case only the year is used.
+func premiereDate(values ...string) (string, int) {
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		y := yearOf(v)
+		if y == 0 {
+			continue
+		}
+		if len(v) >= 10 && v[4] == '-' && v[7] == '-' {
+			return v[:10], y
+		}
+		return "", y
+	}
+	return "", 0
+}
+
+// syntheticPremiere reports whether a stored date is the old Jan 1 placeholder
+// written when only the year was known.
+func syntheticPremiere(value string) bool {
+	return strings.HasSuffix(value, "-01-01T00:00:00.0000000Z") ||
+		strings.HasSuffix(value, "-01-01T00:00:00Z")
+}
+
+// seriesStatus maps TMDb's free-form status to Jellyfin's series enum.
+func seriesStatus(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "returning series", "in production", "pilot":
+		return "Continuing"
+	case "ended", "canceled", "cancelled":
+		return "Ended"
+	case "planned":
+		return "Unreleased"
+	}
+	return ""
+}
+
 func (e *Enricher) apply(ctx context.Context, it *model.Item, r searchResult) {
 	local := it.MetadataSource == "nfo"
 	it.TMDBID = r.ID
@@ -609,10 +705,10 @@ func (e *Enricher) apply(ctx context.Context, it *model.Item, r searchResult) {
 			it.Overview = r.Overview
 		}
 		if it.Year == 0 {
-			if y := yearOf(r.ReleaseDate, r.FirstAirDate); y > 0 {
+			if date, y := premiereDate(r.ReleaseDate, r.FirstAirDate); y > 0 {
 				it.Year = y
-				if it.PremiereDate == "" {
-					it.PremiereDate = fmt.Sprintf("%d-01-01T00:00:00.0000000Z", y)
+				if it.PremiereDate == "" && date != "" {
+					it.PremiereDate = date + "T00:00:00.0000000Z"
 				}
 			}
 		}
@@ -629,10 +725,12 @@ func (e *Enricher) apply(ctx context.Context, it *model.Item, r searchResult) {
 		if r.Overview != "" {
 			it.Overview = r.Overview
 		}
-		if y := yearOf(r.ReleaseDate, r.FirstAirDate); y > 0 {
+		if date, y := premiereDate(r.ReleaseDate, r.FirstAirDate); y > 0 {
 			it.Year = y
-			if it.PremiereDate == "" {
-				it.PremiereDate = fmt.Sprintf("%d-01-01T00:00:00.0000000Z", y)
+			// Old scans wrote a synthetic Jan 1 date; replace it once the
+			// real release date is available.
+			if date != "" && (it.PremiereDate == "" || syntheticPremiere(it.PremiereDate)) {
+				it.PremiereDate = date + "T00:00:00.0000000Z"
 			}
 		}
 		if r.VoteAverage > 0 {
@@ -644,6 +742,35 @@ func (e *Enricher) apply(ctx context.Context, it *model.Item, r searchResult) {
 	}
 	if r.IMDBID != "" && (!local || it.IMDBID == "") {
 		it.IMDBID = r.IMDBID
+	}
+	if r.TVDBID > 0 && (!local || it.TVDBID == 0) {
+		it.TVDBID = r.TVDBID
+	}
+	if r.Tagline != "" && (!local || len(it.Taglines) == 0) {
+		it.Taglines = []string{r.Tagline}
+	}
+	if it.Type == model.TypeSeries && r.Status != "" && (!local || it.Status == "") {
+		if status := seriesStatus(r.Status); status != "" {
+			it.Status = status
+		}
+	}
+	if len(r.Studios) > 0 && (!local || len(it.Studios) == 0) {
+		it.Studios = append([]string(nil), r.Studios...)
+	}
+	original := strings.TrimSpace(r.OriginalTitle)
+	if it.Type == model.TypeSeries {
+		if name := strings.TrimSpace(r.OriginalName); name != "" {
+			original = name
+		}
+	}
+	if original != "" && (!local || it.OriginalTitle == "") {
+		it.OriginalTitle = original
+	}
+	if len(r.Countries) > 0 && (!local || len(it.Countries) == 0) {
+		it.Countries = append([]string(nil), r.Countries...)
+	}
+	if len(r.Keywords) > 0 && (!local || len(it.Tags) == 0) {
+		it.Tags = append([]string(nil), r.Keywords...)
 	}
 	if r.Certification != "" && it.OfficialRating == "" {
 		it.OfficialRating = r.Certification
@@ -667,11 +794,20 @@ func (e *Enricher) apply(ctx context.Context, it *model.Item, r searchResult) {
 			it.LogoURL = logo
 		}
 	}
-	if logoChecked {
-		it.TMDBVersion = metadataVersion
-	}
+	// Refresh TMDb credits when the item predates the current metadata
+	// version; older items may carry a stale cast list. Local .nfo credits are
+	// never replaced. This runs before the version is recorded so the
+	// comparison still sees the old value.
 	if len(it.People) == 0 {
 		it.People = e.credits(ctx, kindOfItem(it), r.ID)
+	} else if !local && it.TMDBVersion < metadataVersion {
+		// Keep the old credits when TMDb returns nothing, e.g. on a timeout.
+		if people := e.credits(ctx, kindOfItem(it), r.ID); len(people) > 0 {
+			it.People = people
+		}
+	}
+	if logoChecked {
+		it.TMDBVersion = metadataVersion
 	}
 }
 
@@ -736,12 +872,16 @@ func (e *Enricher) logoURL(ctx context.Context, kind string, id int) (string, er
 
 type seasonDetails struct {
 	PosterPath string `json:"poster_path"`
+	Name       string `json:"name"`
+	Overview   string `json:"overview"`
+	AirDate    string `json:"air_date"`
 	Episodes   []struct {
 		EpisodeNumber int     `json:"episode_number"`
 		Name          string  `json:"name"`
 		Overview      string  `json:"overview"`
 		StillPath     string  `json:"still_path"`
 		AirDate       string  `json:"air_date"`
+		Runtime       int     `json:"runtime"`
 		VoteAverage   float64 `json:"vote_average"`
 	} `json:"episodes"`
 }
@@ -808,8 +948,21 @@ func (e *Enricher) enrichEpisodes(ctx context.Context, items []*model.Item) {
 				if season.PosterPath == "" && details.PosterPath != "" {
 					season.PosterURL = e.ImageBase + "/w500" + details.PosterPath
 				}
+				if season.MetadataSource != "nfo" {
+					// Keep the numeric SortName: seasons must stay ordered.
+					if name := strings.TrimSpace(details.Name); name != "" {
+						season.Name = name
+					}
+					if details.Overview != "" {
+						season.Overview = details.Overview
+					}
+					if season.PremiereDate == "" && details.AirDate != "" {
+						season.PremiereDate = details.AirDate + "T00:00:00.0000000Z"
+					}
+					season.MetadataSource = "tmdb"
+				}
 				season.MetadataLanguage = e.Language
-				season.MetadataSource = "tmdb"
+				season.TMDBVersion = metadataVersion
 			}
 			byNumber := make(map[int]int, len(details.Episodes))
 			for i, ep := range details.Episodes {
@@ -819,6 +972,7 @@ func (e *Enricher) enrichEpisodes(ctx context.Context, items []*model.Item) {
 				// Mark the season as fetched even when TMDb has no entry for
 				// this episode, otherwise it would be requested every scan.
 				ep.MetadataLanguage = e.Language
+				ep.TMDBVersion = metadataVersion
 				i, ok := byNumber[ep.EpisodeNumber]
 				if !ok {
 					continue
@@ -843,6 +997,10 @@ func (e *Enricher) enrichEpisodes(ctx context.Context, items []*model.Item) {
 				if ep.Rating == 0 && info.VoteAverage > 0 {
 					ep.Rating = info.VoteAverage
 				}
+				// The file probe is authoritative; TMDb only fills a gap.
+				if ep.RuntimeTicks == 0 && info.Runtime > 0 {
+					ep.RuntimeTicks = int64(info.Runtime) * 60 * 10_000_000
+				}
 			}
 			select {
 			case <-ctx.Done():
@@ -857,11 +1015,11 @@ func (e *Enricher) needsSeason(ctx context.Context, episodes []*model.Item, seas
 	if ctx.Err() != nil {
 		return false
 	}
-	if season != nil && season.MetadataLanguage != e.Language {
+	if season != nil && (season.MetadataLanguage != e.Language || season.TMDBVersion < metadataVersion) {
 		return true
 	}
 	for _, ep := range episodes {
-		if ep.MetadataLanguage != e.Language {
+		if ep.MetadataLanguage != e.Language || ep.TMDBVersion < metadataVersion {
 			return true
 		}
 	}
@@ -888,7 +1046,7 @@ type creditsResponse struct {
 }
 
 // credits returns the top billed actors for a movie or series. Failures are
-// ignored so cast data never blocks the rest of the enrichment.
+// ignored so credit data never blocks the rest of the enrichment.
 func (e *Enricher) credits(ctx context.Context, kind string, id int) []model.Person {
 	if id <= 0 {
 		return nil
@@ -1029,6 +1187,12 @@ func mergeItem(it, old *model.Item) {
 	if it.IMDBID == "" {
 		it.IMDBID = old.IMDBID
 	}
+	if it.TVDBID == 0 {
+		it.TVDBID = old.TVDBID
+	}
+	if it.Status == "" {
+		it.Status = old.Status
+	}
 	if it.TMDBVersion == 0 {
 		it.TMDBVersion = old.TMDBVersion
 	}
@@ -1067,6 +1231,18 @@ func mergeItem(it, old *model.Item) {
 	}
 	if len(it.Genres) == 0 {
 		it.Genres = old.Genres
+	}
+	if len(it.Studios) == 0 {
+		it.Studios = old.Studios
+	}
+	if it.OriginalTitle == "" {
+		it.OriginalTitle = old.OriginalTitle
+	}
+	if len(it.Countries) == 0 {
+		it.Countries = old.Countries
+	}
+	if len(it.Tags) == 0 {
+		it.Tags = old.Tags
 	}
 	if len(it.People) == 0 {
 		it.People = old.People

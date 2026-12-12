@@ -36,6 +36,37 @@ func TestEnrichMovieAndInheritSeriesArt(t *testing.T) {
 			}},
 		})
 	})
+	mux.HandleFunc("/movie/603", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": 603, "title": "The Matrix", "original_title": "The Matrix",
+			"overview": "A hacker discovers reality.", "poster_path": "/poster.jpg",
+			"backdrop_path": "/backdrop.jpg", "release_date": "1999-03-31",
+			"vote_average": 8.2, "runtime": 136,
+			"tagline":              "Welcome to the real world.",
+			"status":               "Released",
+			"genres":               []map[string]any{{"id": 28}, {"id": 878}},
+			"production_companies": []map[string]any{{"id": 1, "name": "Warner Bros."}},
+			"production_countries": []map[string]any{{"iso_3166_1": "US", "name": "United States of America"}},
+			"keywords":             map[string]any{"keywords": []map[string]any{{"id": 1721, "name": "dystopia"}, {"id": 4565, "name": "cyberpunk"}}},
+			"external_ids":         map[string]any{"imdb_id": "tt0133093"},
+		})
+	})
+	mux.HandleFunc("/tv/95396", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": 95396, "name": "Severance", "original_name": "Severance",
+			"overview": "Office workers sever work memories.", "poster_path": "/severance.jpg",
+			"backdrop_path": "/severance-bg.jpg", "first_air_date": "2022-02-18",
+			"vote_average":         8.4,
+			"tagline":              "Who are you at work?",
+			"status":               "Returning Series",
+			"genres":               []map[string]any{{"id": 18}, {"id": 9648}},
+			"networks":             []map[string]any{{"id": 2552, "name": "Apple TV+"}},
+			"production_companies": []map[string]any{{"id": 3, "name": "Red Hour Productions"}},
+			"production_countries": []map[string]any{{"iso_3166_1": "US", "name": "United States of America"}},
+			"keywords":             map[string]any{"results": []map[string]any{{"id": 1, "name": "workplace"}, {"id": 2, "name": "memory"}}},
+			"external_ids":         map[string]any{"tvdb_id": 371566},
+		})
+	})
 	mux.HandleFunc("/movie/603/credits", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"cast": []map[string]any{
@@ -63,13 +94,18 @@ func TestEnrichMovieAndInheritSeriesArt(t *testing.T) {
 			{"file_path": "/severance-en.png", "iso_639_1": "en", "vote_average": 4, "width": 500},
 		}})
 	})
+	seasonRequests := 0
 	mux.HandleFunc("/tv/95396/season/1", func(w http.ResponseWriter, r *http.Request) {
+		seasonRequests++
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"poster_path": "/season1.jpg",
+			"name":        "第 1 季",
+			"overview":    "Mark and his colleagues at Lumon.",
+			"air_date":    "2022-02-18",
 			"episodes": []map[string]any{{
 				"episode_number": 1, "name": "Good News",
 				"overview": "Mark returns to work.", "still_path": "/still1.jpg",
-				"air_date": "2022-02-18", "vote_average": 8.1,
+				"air_date": "2022-02-18", "runtime": 48, "vote_average": 8.1,
 			}},
 		})
 	})
@@ -94,7 +130,13 @@ func TestEnrichMovieAndInheritSeriesArt(t *testing.T) {
 	series := &model.Item{ID: seriesID, Type: model.TypeSeries, Name: "Severance", Year: 2022, LibraryID: "lib"}
 	episode := &model.Item{ID: "ep1", Type: model.TypeEpisode, Name: "Good News", SeriesID: seriesID, ParentID: "s1", SeasonNumber: 1, EpisodeNumber: 1, LibraryID: "lib"}
 	season := &model.Item{ID: "s1", Type: model.TypeSeason, Name: "Season 1", SeriesID: seriesID, SeasonNumber: 1, LibraryID: "lib"}
-	movie := &model.Item{ID: "matrix", Type: model.TypeMovie, Name: "The Matrix", Year: 1999, LibraryID: "lib"}
+	// Simulate an item enriched with an older cast list: the current credits
+	// must replace it instead of being skipped because People is non-empty.
+	movie := &model.Item{
+		ID: "matrix", Type: model.TypeMovie, Name: "The Matrix", Year: 1999, LibraryID: "lib",
+		TMDBVersion: metadataVersion - 1,
+		People:      []model.Person{{Name: "Old Cast", Type: "Actor"}},
+	}
 	demo := &model.Item{ID: "demo", Type: model.TypeMovie, Name: "Demo", Demo: true, LibraryID: "lib"}
 
 	e := New("key", "zh-CN", false)
@@ -111,6 +153,24 @@ func TestEnrichMovieAndInheritSeriesArt(t *testing.T) {
 	}
 	if len(movie.People) != 2 || movie.People[0].Name != "Keanu Reeves" || movie.People[0].Role != "Neo" {
 		t.Fatalf("movie cast: %+v", movie.People)
+	}
+	if movie.PremiereDate != "1999-03-31T00:00:00.0000000Z" {
+		t.Fatalf("movie premiere date: %q", movie.PremiereDate)
+	}
+	if len(movie.Taglines) != 1 || movie.Taglines[0] != "Welcome to the real world." {
+		t.Fatalf("movie tagline: %v", movie.Taglines)
+	}
+	if len(movie.Studios) != 1 || movie.Studios[0] != "Warner Bros." {
+		t.Fatalf("movie studios: %v", movie.Studios)
+	}
+	if movie.OriginalTitle != "The Matrix" {
+		t.Fatalf("movie original title: %q", movie.OriginalTitle)
+	}
+	if len(movie.Countries) != 1 || movie.Countries[0] != "United States of America" {
+		t.Fatalf("movie countries: %v", movie.Countries)
+	}
+	if len(movie.Tags) != 2 || movie.Tags[0] != "dystopia" || movie.Tags[1] != "cyberpunk" {
+		t.Fatalf("movie keywords: %v", movie.Tags)
 	}
 	if !strings.Contains(movie.People[0].ImageURL, "/w185/keanu.jpg") {
 		t.Fatalf("cast image: %q", movie.People[0].ImageURL)
@@ -141,6 +201,43 @@ func TestEnrichMovieAndInheritSeriesArt(t *testing.T) {
 	}
 	if episode.PremiereDate != "2022-02-18T00:00:00.0000000Z" || episode.Rating != 8.1 {
 		t.Fatalf("episode air date/rating: %q %v", episode.PremiereDate, episode.Rating)
+	}
+	if episode.RuntimeTicks != 48*60*10_000_000 {
+		t.Fatalf("episode runtime: %d", episode.RuntimeTicks)
+	}
+	if series.TVDBID != 371566 || series.Status != "Continuing" {
+		t.Fatalf("series tvdb/status: %d %q", series.TVDBID, series.Status)
+	}
+	if len(series.Taglines) != 1 || series.Taglines[0] != "Who are you at work?" {
+		t.Fatalf("series tagline: %v", series.Taglines)
+	}
+	if len(series.Studios) != 1 || series.Studios[0] != "Red Hour Productions" {
+		t.Fatalf("series studios: %v", series.Studios)
+	}
+	if series.OriginalTitle != "Severance" {
+		t.Fatalf("series original title: %q", series.OriginalTitle)
+	}
+	if len(series.Countries) != 1 || series.Countries[0] != "United States of America" {
+		t.Fatalf("series countries: %v", series.Countries)
+	}
+	if len(series.Tags) != 2 || series.Tags[0] != "workplace" || series.Tags[1] != "memory" {
+		t.Fatalf("series keywords: %v", series.Tags)
+	}
+	if season.Name != "第 1 季" || season.Overview != "Mark and his colleagues at Lumon." {
+		t.Fatalf("season metadata: %q %q", season.Name, season.Overview)
+	}
+	if season.PremiereDate != "2022-02-18T00:00:00.0000000Z" {
+		t.Fatalf("season air date: %q", season.PremiereDate)
+	}
+	if seasonRequests != 1 {
+		t.Fatalf("season requests = %d", seasonRequests)
+	}
+	// A second pass must not refetch an already completed season.
+	if err := e.Enrich(context.Background(), []*model.Item{movie, series, season, episode, demo}); err != nil {
+		t.Fatal(err)
+	}
+	if seasonRequests != 1 {
+		t.Fatalf("second enrich refetched season: %d", seasonRequests)
 	}
 	if demo.TMDBID != 0 || demo.PosterURL != "" {
 		t.Fatal("demo item should not be enriched")
@@ -348,7 +445,7 @@ func TestMatchScoreRejectsLookAlikes(t *testing.T) {
 func TestDetailsReadsIMDBAndCertification(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/movie/603", func(w http.ResponseWriter, r *http.Request) {
-		if got := r.URL.Query().Get("append_to_response"); got != "external_ids,release_dates" {
+		if got := r.URL.Query().Get("append_to_response"); got != "external_ids,release_dates,keywords" {
 			t.Errorf("append_to_response = %q", got)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{

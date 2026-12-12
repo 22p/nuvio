@@ -63,7 +63,10 @@ export interface JFItem {
   Type: 'Movie' | 'Series' | 'Season' | 'Episode' | 'CollectionFolder' | string
   CollectionType?: string
   Overview?: string
+  OriginalTitle?: string
   Taglines?: string[]
+  Tags?: string[]
+  ProductionLocations?: string[]
   ProductionYear?: number
   PremiereDate?: string
   RunTimeTicks?: number
@@ -71,6 +74,8 @@ export interface JFItem {
   OfficialRating?: string
   Adult?: boolean
   Genres?: string[]
+  Studios?: { Name: string; Id?: string }[]
+  Status?: string
   ImageTags?: Record<string, string>
   BackdropImageTags?: string[]
   PrimaryImageAspectRatio?: number

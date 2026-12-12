@@ -43,6 +43,9 @@ func Document(it *model.Item) string {
 	if len(it.Genres) > 0 {
 		fmt.Fprintf(&b, "分类: %s\n", strings.Join(it.Genres, ", "))
 	}
+	if len(it.Tags) > 0 {
+		fmt.Fprintf(&b, "标签: %s\n", strings.Join(it.Tags, ", "))
+	}
 	if it.OfficialRating != "" {
 		fmt.Fprintf(&b, "分级: %s\n", it.OfficialRating)
 	}

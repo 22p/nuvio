@@ -242,10 +242,14 @@ type itemDTO struct {
 	Type                     string            `json:"Type"`
 	CollectionType           string            `json:"CollectionType,omitempty"`
 	Overview                 string            `json:"Overview,omitempty"`
+	OriginalTitle            string            `json:"OriginalTitle,omitempty"`
 	Taglines                 []string          `json:"Taglines,omitempty"`
+	ProductionLocations      []string          `json:"ProductionLocations,omitempty"`
+	Tags                     []string          `json:"Tags,omitempty"`
 	Genres                   []string          `json:"Genres,omitempty"`
 	CommunityRating          float64           `json:"CommunityRating,omitempty"`
 	OfficialRating           string            `json:"OfficialRating,omitempty"`
+	Status                   string            `json:"Status,omitempty"`
 	Adult                    bool              `json:"Adult,omitempty"`
 	RunTimeTicks             int64             `json:"RunTimeTicks,omitempty"`
 	Size                     int64             `json:"Size,omitempty"`
@@ -278,7 +282,13 @@ type itemDTO struct {
 	ProviderIds              map[string]string `json:"ProviderIds,omitempty"`
 	ExtraType                string            `json:"ExtraType,omitempty"`
 	People                   []personDTO       `json:"People,omitempty"`
-	Studios                  []any             `json:"Studios,omitempty"`
+	Studios                  []studioDTO       `json:"Studios,omitempty"`
+}
+
+// studioDTO mirrors Jellyfin's NameGuidPair used for studios.
+type studioDTO struct {
+	Name string `json:"Name"`
+	Id   string `json:"Id,omitempty"`
 }
 
 // personDTO mirrors Jellyfin's BaseItemPerson. Clients load the portrait from
@@ -431,10 +441,14 @@ func (a *API) buildItem(it *model.Item, us *userState, includeMedia bool, token 
 		ParentId:                it.ParentID,
 		Type:                    it.Type,
 		Overview:                it.Overview,
+		OriginalTitle:           it.OriginalTitle,
 		Taglines:                it.Taglines,
+		ProductionLocations:     it.Countries,
+		Tags:                    it.Tags,
 		Genres:                  it.Genres,
 		CommunityRating:         it.Rating,
 		OfficialRating:          it.OfficialRating,
+		Status:                  it.Status,
 		Adult:                   it.Adult,
 		RunTimeTicks:            it.RuntimeTicks,
 		Size:                    it.Size,
@@ -452,7 +466,7 @@ func (a *API) buildItem(it *model.Item, us *userState, includeMedia bool, token 
 		UserData:                a.buildUserData(it, us),
 		ExtraType:               it.ExtraType,
 	}
-	if it.TMDBID > 0 || it.IMDBID != "" {
+	if it.TMDBID > 0 || it.IMDBID != "" || it.TVDBID > 0 {
 		ids := map[string]string{}
 		if it.TMDBID > 0 {
 			ids["Tmdb"] = strconv.Itoa(it.TMDBID)
@@ -460,7 +474,18 @@ func (a *API) buildItem(it *model.Item, us *userState, includeMedia bool, token 
 		if it.IMDBID != "" {
 			ids["Imdb"] = it.IMDBID
 		}
+		if it.TVDBID > 0 {
+			ids["Tvdb"] = strconv.Itoa(it.TVDBID)
+		}
 		dto.ProviderIds = ids
+	}
+	if len(it.Studios) > 0 {
+		dto.Studios = make([]studioDTO, 0, len(it.Studios))
+		for _, name := range it.Studios {
+			if name = strings.TrimSpace(name); name != "" {
+				dto.Studios = append(dto.Studios, studioDTO{Name: name})
+			}
+		}
 	}
 	if it.Demo {
 		dto.LocationType = "Virtual"

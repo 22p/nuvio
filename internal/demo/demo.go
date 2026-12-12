@@ -138,6 +138,8 @@ type episodeDef struct {
 }
 
 type seasonDef struct {
+	name     string
+	overview string
 	episodes []episodeDef
 }
 
@@ -148,7 +150,73 @@ type seriesDef struct {
 	rating   float64
 	genres   []string
 	overview string
+	tagline  string
+	status   string
 	seasons  []seasonDef
+}
+
+// Demo cast rotated per title so the detail page does not repeat the same
+// two names on every entry.
+var (
+	demoActors       = []string{"陈默", "许青", "唐宁", "江渡", "叶遥", "罗晴", "沈舟", "温言"}
+	demoMovieStudios = []string{"Nuvio 影业", "远山制作", "潮汐工作室"}
+	demoShowStudios  = []string{"Nuvio 制作", "信号制作组"}
+)
+
+// demoCastRoles holds the character names shown under each demo actor.
+var demoCastRoles = map[string][2]string{
+	"ember-orbit":      {"领航员 林澈", "工程师 苏晚"},
+	"neon-harbor":      {"警探 周行", "线人 阿岚"},
+	"silent-frequency": {"电台主持 程雾", "听众 白屿"},
+	"distant-ridge":    {"女儿 沈星", "父亲 顾遥"},
+	"midnight-archive": {"管理员 陆沉", "访客 叶知"},
+	"tide-city":        {"摄影师 江晚", "渔民 唐棠"},
+	"glass-maze":       {"记忆修复师 谢云", "客户 宋辞"},
+	"last-train":       {"列车员 韩川", "乘客 许棠"},
+	"blue-wasteland":   {"哥哥 黎安", "妹妹 顾清"},
+	"lightyear-away":   {"领航员 沈砚", "船长 陆遥"},
+	"rainy-visitor":    {"店主 江临", "旅客 白露"},
+	"silent-fireworks": {"烟花师 程燃", "记者 苏晴"},
+
+	"signal-drift":   {"分析师 林漾", "组长 周砚"},
+	"valley-letters": {"邮差 沈川", "老人 顾山"},
+	"after-midnight": {"店员 唐零", "顾客 夜行"},
+	"coastline":      {"摄影师 江汐", "渔民 老岸"},
+}
+
+// originMeta mirrors the TMDb fields added to the detail page: original title,
+// production countries and keywords (exposed as tags).
+type originMeta struct {
+	original  string
+	countries []string
+	keywords  []string
+}
+
+var demoOrigin = map[string]originMeta{
+	"ember-orbit":      {"Ember Orbit", []string{"美国"}, []string{"太空", "跃迁", "家庭", "星际"}},
+	"neon-harbor":      {"Neon Harbor", []string{"美国"}, []string{"犯罪", "港口", "警探", "悬疑"}},
+	"silent-frequency": {"Silent Frequency", []string{"英国"}, []string{"电台", "录音", "悬疑"}},
+	"distant-ridge":    {"Distant Ridge", []string{"中国"}, []string{"山村", "亲情", "回忆"}},
+	"midnight-archive": {"Midnight Archive", []string{"美国"}, []string{"档案馆", "超自然", "悬疑"}},
+	"tide-city":        {"Tide City", []string{"日本"}, []string{"海岸", "爱情", "时间"}},
+	"glass-maze":       {"Glass Maze", []string{"美国"}, []string{"记忆", "迷宫", "科幻"}},
+	"last-train":       {"Last Train", []string{"法国"}, []string{"列车", "告别", "公路"}},
+	"blue-wasteland":   {"Blue Wasteland", []string{"美国"}, []string{"末世", "海洋", "兄妹"}},
+	"lightyear-away":   {"Lightyear Away", []string{"美国"}, []string{"代际飞船", "星际", "故乡"}},
+	"rainy-visitor":    {"Rainy Visitor", []string{"英国"}, []string{"旅店", "暴雨", "悬疑"}},
+	"silent-fireworks": {"Silent Fireworks", []string{"中国"}, []string{"烟花", "真相", "犯罪"}},
+
+	"signal-drift":   {"Signal Drift", []string{"美国"}, []string{"信号", "记忆", "科幻"}},
+	"valley-letters": {"Valley Letters", []string{"中国"}, []string{"山谷", "信件", "家庭"}},
+	"after-midnight": {"After Midnight", []string{"日本"}, []string{"便利店", "午夜", "惊悚"}},
+	"coastline":      {"Coastline", []string{"英国"}, []string{"灯塔", "海岸", "悬疑"}},
+}
+
+func demoPeople(index int, roles [2]string) []model.Person {
+	return []model.Person{
+		{Name: demoActors[(index*2)%len(demoActors)], Role: roles[0], Type: "Actor"},
+		{Name: demoActors[(index*2+1)%len(demoActors)], Role: roles[1], Type: "Actor"},
+	}
 }
 
 var series = []seriesDef{
@@ -156,60 +224,78 @@ var series = []seriesDef{
 		key: "signal-drift", title: "信号漂移", year: 2024, rating: 8.7,
 		genres:   []string{"科幻", "悬疑"},
 		overview: "全球通信在同一秒中断，随后所有设备开始播放一段来自未来的天气预报。一支信号分析小组追查源头，逐渐发现答案藏在每个人的记忆里。",
-		seasons: []seasonDef{{episodes: []episodeDef{
-			{"白噪音", "午夜零点，全球所有屏幕闪过同一段雪花，随后恢复如常。只有值班分析师发现，雪花里藏着一段规律。", 48},
-			{"回声", "小组截获第二段信号，内容竟与三小时后的一场事故完全吻合。他们必须在事故发生前找到信的发送者。", 47},
-			{"盲区", "城市的信号出现盲区，进入盲区的人会短暂失去一段记忆。有人开始主动走进盲区。", 50},
-			{"潮汐锁定", "追踪器指向一座废弃的射电望远镜。锈迹之下，设备仍在运转，像是在等待某个人回来。", 46},
-			{"归零", "真相浮出水面：信号不是来自未来，而是来自一个被删除的过去。小组必须决定是否按下复位键。", 55},
-		}}, {episodes: []episodeDef{
-			{"余波", "复位之后，世界恢复了正常，只有五个人记得曾经发生过什么。他们尝试回到各自的生活。", 49},
-			{"第二个太阳", "天空中出现了第二个太阳，气温却没有变化。新的信号开始以梦境的形式传播。", 48},
-			{"失物招领", "一间失物招领处收到了一件不属于任何人的物品，它记录了所有被删除的记忆。", 47},
-			{"同步率", "小组成员的记忆开始互相覆盖，他们不再确定谁是原来的自己。", 51},
-			{"远方", "最后一段信号抵达，只有一句话：别回头。", 58},
-		}}},
+		tagline:  "信号来自未来，答案藏在过去。",
+		status:   "Continuing",
+		seasons: []seasonDef{
+			{name: "信号初现", overview: "全球通信中断后，五人小组第一次追上信号的源头。", episodes: []episodeDef{
+				{"白噪音", "午夜零点，全球所有屏幕闪过同一段雪花，随后恢复如常。只有值班分析师发现，雪花里藏着一段规律。", 48},
+				{"回声", "小组截获第二段信号，内容竟与三小时后的一场事故完全吻合。他们必须在事故发生前找到信的发送者。", 47},
+				{"盲区", "城市的信号出现盲区，进入盲区的人会短暂失去一段记忆。有人开始主动走进盲区。", 50},
+				{"潮汐锁定", "追踪器指向一座废弃的射电望远镜。锈迹之下，设备仍在运转，像是在等待某个人回来。", 46},
+				{"归零", "真相浮出水面：信号不是来自未来，而是来自一个被删除的过去。小组必须决定是否按下复位键。", 55},
+			}},
+			{name: "记忆回响", overview: "复位没有抹去一切，记得的人开始互相怀疑。", episodes: []episodeDef{
+				{"余波", "复位之后，世界恢复了正常，只有五个人记得曾经发生过什么。他们尝试回到各自的生活。", 49},
+				{"第二个太阳", "天空中出现了第二个太阳，气温却没有变化。新的信号开始以梦境的形式传播。", 48},
+				{"失物招领", "一间失物招领处收到了一件不属于任何人的物品，它记录了所有被删除的记忆。", 47},
+				{"同步率", "小组成员的记忆开始互相覆盖，他们不再确定谁是原来的自己。", 51},
+				{"远方", "最后一段信号抵达，只有一句话：别回头。", 58},
+			}},
+		},
 	},
 	{
 		key: "valley-letters", title: "山谷来信", year: 2023, rating: 8.9,
 		genres:   []string{"剧情", "家庭"},
 		overview: "城市邮差被调往偏远山谷，负责投递一批没有收件人的旧信。每一封信都指向一个未完成的故事，也慢慢拼出他自己离开故乡的原因。",
-		seasons: []seasonDef{{episodes: []episodeDef{
-			{"第一封信", "邮差抵达山谷，发现邮袋里全是二十年前未送达的信件。第一封的收件人已经搬走。", 52},
-			{"山雾", "他循着地址找到山顶，遇到一位每天等待邮件的老人。老人等的信，不在他的邮袋里。", 50},
-			{"旧桥", "一封写着旧桥的信让两个家庭重新坐到一起，也揭开了一段被刻意遗忘的事故。", 49},
-			{"晴天", "山谷迎来罕见的晴天，邮差第一次拨通了母亲的电话，却只听见忙音。", 51},
-			{"回信", "他开始替收件人写回信，假装的回复比真相更让人安心。", 48},
-			{"出山", "最后一封信送完，邮差站在山口，决定往哪边走。", 56},
-		}}},
+		tagline:  "每一封未寄出的信，都在等一个回音。",
+		status:   "Ended",
+		seasons: []seasonDef{
+			{name: "山谷来信", overview: "一封封没有收件人的旧信，把邮差留在了山谷。", episodes: []episodeDef{
+				{"第一封信", "邮差抵达山谷，发现邮袋里全是二十年前未送达的信件。第一封的收件人已经搬走。", 52},
+				{"山雾", "他循着地址找到山顶，遇到一位每天等待邮件的老人。老人等的信，不在他的邮袋里。", 50},
+				{"旧桥", "一封写着旧桥的信让两个家庭重新坐到一起，也揭开了一段被刻意遗忘的事故。", 49},
+				{"晴天", "山谷迎来罕见的晴天，邮差第一次拨通了母亲的电话，却只听见忙音。", 51},
+				{"回信", "他开始替收件人写回信，假装的回复比真相更让人安心。", 48},
+				{"出山", "最后一封信送完，邮差站在山口，决定往哪边走。", 56},
+			}},
+		},
 	},
 	{
 		key: "after-midnight", title: "零点之后", year: 2025, rating: 8.0,
 		genres:   []string{"惊悚", "悬疑"},
 		overview: "一家只在午夜营业的便利店，每晚都会迎来一位不该存在的顾客。夜班店员逐渐发现，货架上的商品对应着白天发生的事故。",
-		seasons: []seasonDef{{episodes: []episodeDef{
-			{"开门", "新店员第一次上夜班，店长只交代了一句话：零点之后，不要问顾客的名字。", 44},
-			{"第二排", "第二排货架多出了几件没有标签的商品，每一件都与明天的新闻有关。", 46},
-			{"找零", "一位顾客坚持要用旧硬币付款，硬币上的年份还没有到来。", 45},
-			{"关灯", "停电后，店员在监控里看见了自己正在货架间走动。", 48},
-		}}, {episodes: []episodeDef{
-			{"重开", "便利店换了新址，却仍在午夜亮灯。新的店员收到一张前任留下的纸条。", 45},
-			{"常客", "那位顾客又来了，这次他带来一张照片，照片上是年轻的店长。", 47},
-			{"仓库", "仓库的门第一次打开，里面摆满了从未售出的商品，和一台老式收银机。", 46},
-			{"零点", "当所有时钟同时指向零点，店员必须做出选择：留下，还是走出去。", 52},
-		}}},
+		tagline:  "零点之后，不要问顾客的名字。",
+		status:   "Continuing",
+		seasons: []seasonDef{
+			{name: "午夜营业", overview: "新店员在零点之后，遇见了不属于这个时间的顾客。", episodes: []episodeDef{
+				{"开门", "新店员第一次上夜班，店长只交代了一句话：零点之后，不要问顾客的名字。", 44},
+				{"第二排", "第二排货架多出了几件没有标签的商品，每一件都与明天的新闻有关。", 46},
+				{"找零", "一位顾客坚持要用旧硬币付款，硬币上的年份还没有到来。", 45},
+				{"关灯", "停电后，店员在监控里看见了自己正在货架间走动。", 48},
+			}},
+			{name: "重新开门", overview: "便利店换了地址，午夜的规则却一点没变。", episodes: []episodeDef{
+				{"重开", "便利店换了新址，却仍在午夜亮灯。新的店员收到一张前任留下的纸条。", 45},
+				{"常客", "那位顾客又来了，这次他带来一张照片，照片上是年轻的店长。", 47},
+				{"仓库", "仓库的门第一次打开，里面摆满了从未售出的商品，和一台老式收银机。", 46},
+				{"零点", "当所有时钟同时指向零点，店员必须做出选择：留下，还是走出去。", 52},
+			}},
+		},
 	},
 	{
 		key: "coastline", title: "海岸线", year: 2022, rating: 8.5,
 		genres:   []string{"剧情", "悬疑"},
 		overview: "海岸小镇每年都会举行灯塔节，只有今年，灯塔没有亮起。返乡的海洋摄影师在黑暗里发现了一具无名浮尸，以及一段被全镇隐瞒的往事。",
-		seasons: []seasonDef{{episodes: []episodeDef{
-			{"灯塔", "灯塔节前夜，灯塔熄灭。摄影师的镜头里出现了一个不该出现在海面上的人影。", 50},
-			{"退潮", "退潮后的礁石间露出一只旧行李箱，里面装着一沓没有被寄出的明信片。", 49},
-			{"暗流", "小镇的渔民集体沉默，只有一位老人愿意开口，条件是摄影师替他拍一张照片。", 51},
-			{"风暴", "风暴封锁了出岛的唯一航线，凶手仍在镇上，而每个人都知道他是谁。", 48},
-			{"岸上", "灯塔重新亮起，照亮的不是归途，而是被掩埋的真相。", 57},
-		}}},
+		tagline:  "灯塔熄灭的那晚，全镇都看见了。",
+		status:   "Ended",
+		seasons: []seasonDef{
+			{name: "灯塔熄灭", overview: "灯塔节前夜，黑暗里浮出的不只是尸体。", episodes: []episodeDef{
+				{"灯塔", "灯塔节前夜，灯塔熄灭。摄影师的镜头里出现了一个不该出现在海面上的人影。", 50},
+				{"退潮", "退潮后的礁石间露出一只旧行李箱，里面装着一沓没有被寄出的明信片。", 49},
+				{"暗流", "小镇的渔民集体沉默，只有一位老人愿意开口，条件是摄影师替他拍一张照片。", 51},
+				{"风暴", "风暴封锁了出岛的唯一航线，凶手仍在镇上，而每个人都知道他是谁。", 48},
+				{"岸上", "灯塔重新亮起，照亮的不是归途，而是被掩埋的真相。", 57},
+			}},
+		},
 	},
 }
 
@@ -221,19 +307,26 @@ func Items() []*model.Item {
 	for i, m := range movies {
 		mi := mediaInfo()
 		added := now.Add(-time.Duration(i*17+3) * time.Hour)
+		meta := demoOrigin[m.key]
 		it := &model.Item{
 			ID:             id("demo:movie:" + m.key),
 			Type:           model.TypeMovie,
 			Name:           m.title,
+			OriginalTitle:  meta.original,
 			SortName:       m.title,
 			Overview:       m.overview,
 			Taglines:       []string{m.tagline},
+			Tags:           meta.keywords,
+			Countries:      meta.countries,
 			Year:           m.year,
 			PremiereDate:   fmt.Sprintf("%d-03-01T00:00:00.0000000Z", m.year),
 			Rating:         m.rating,
 			OfficialRating: "PG-13",
 			RuntimeTicks:   int64(m.minutes) * 60 * 10_000_000,
 			Genres:         m.genres,
+			Studios:        []string{demoMovieStudios[i%len(demoMovieStudios)]},
+			TVDBID:         910000 + i,
+			People:         demoPeople(i, demoCastRoles[m.key]),
 			LibraryID:      MovieLibraryID,
 			ParentID:       MovieLibraryID,
 			Path:           "demo://sample",
@@ -250,17 +343,26 @@ func Items() []*model.Item {
 	for si, sd := range series {
 		seriesID := id("demo:series:" + sd.key)
 		seriesAdded := now.Add(-time.Duration(si*9+2) * time.Hour)
+		meta := demoOrigin[sd.key]
 		seriesItem := &model.Item{
 			ID:             seriesID,
 			Type:           model.TypeSeries,
 			Name:           sd.title,
+			OriginalTitle:  meta.original,
 			SortName:       sd.title,
 			Overview:       sd.overview,
+			Taglines:       []string{sd.tagline},
+			Tags:           meta.keywords,
+			Countries:      meta.countries,
 			Year:           sd.year,
 			PremiereDate:   fmt.Sprintf("%d-09-12T00:00:00.0000000Z", sd.year),
 			Rating:         sd.rating,
 			OfficialRating: "TV-14",
 			Genres:         sd.genres,
+			Studios:        []string{demoShowStudios[si%len(demoShowStudios)]},
+			Status:         sd.status,
+			TVDBID:         920000 + si,
+			People:         demoPeople(len(movies)+si, demoCastRoles[sd.key]),
 			LibraryID:      ShowLibraryID,
 			ParentID:       ShowLibraryID,
 			AddedAt:        seriesAdded,
@@ -271,12 +373,19 @@ func Items() []*model.Item {
 		for sn, season := range sd.seasons {
 			seasonNum := sn + 1
 			seasonID := id(fmt.Sprintf("demo:season:%s:%d", sd.key, seasonNum))
+			name := season.name
+			if name == "" {
+				name = fmt.Sprintf("Season %d", seasonNum)
+			}
+			seasonYear := sd.year + seasonNum - 1
 			seasonItem := &model.Item{
 				ID:           seasonID,
 				Type:         model.TypeSeason,
-				Name:         fmt.Sprintf("Season %d", seasonNum),
+				Name:         name,
 				SortName:     fmt.Sprintf("%03d", seasonNum),
-				Year:         sd.year,
+				Overview:     season.overview,
+				Year:         seasonYear,
+				PremiereDate: fmt.Sprintf("%d-09-%02dT00:00:00.0000000Z", seasonYear, 12),
 				LibraryID:    ShowLibraryID,
 				ParentID:     seriesID,
 				SeriesID:     seriesID,

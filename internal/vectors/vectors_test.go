@@ -78,6 +78,10 @@ func TestDocumentIncludesEpisodes(t *testing.T) {
 	if movie == "" || Hash(movie) == "" {
 		t.Fatal("movie document is empty")
 	}
+	tagged := Document(&model.Item{Type: model.TypeMovie, Name: "Ember Orbit", Tags: []string{"太空", "家庭"}})
+	if !strings.Contains(tagged, "标签: 太空, 家庭") {
+		t.Fatalf("movie tags missing from document: %q", tagged)
+	}
 }
 
 func TestStoreInt8Format(t *testing.T) {

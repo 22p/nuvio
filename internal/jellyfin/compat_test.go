@@ -1273,3 +1273,26 @@ func TestDeviceProfileIsStored(t *testing.T) {
 		t.Fatalf("stored profile = %+v", got)
 	}
 }
+
+func TestItemDTOExposesTvdbStatusAndStudios(t *testing.T) {
+	a, _ := newTestAPI(t)
+	it := &model.Item{
+		ID: "series", Type: model.TypeSeries, Name: "Show", LibraryID: demo.ShowLibraryID,
+		TMDBID: 11, TVDBID: 22, IMDBID: "tt33", Status: "Continuing",
+		Studios:       []string{"Apple TV+", "  "},
+		OriginalTitle: "Severance", Countries: []string{"United States"}, Tags: []string{"workplace"},
+	}
+	dto := a.buildItem(it, nil, false, "")
+	if dto.ProviderIds["Tvdb"] != "22" || dto.Status != "Continuing" {
+		t.Fatalf("dto ids/status = %+v", dto)
+	}
+	if len(dto.Studios) != 1 || dto.Studios[0].Name != "Apple TV+" {
+		t.Fatalf("studios = %+v", dto.Studios)
+	}
+	if dto.OriginalTitle != "Severance" || len(dto.ProductionLocations) != 1 || dto.ProductionLocations[0] != "United States" {
+		t.Fatalf("original/countries = %q %v", dto.OriginalTitle, dto.ProductionLocations)
+	}
+	if len(dto.Tags) != 1 || dto.Tags[0] != "workplace" {
+		t.Fatalf("tags = %v", dto.Tags)
+	}
+}

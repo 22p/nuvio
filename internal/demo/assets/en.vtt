@@ -1,25 +1,56 @@
 WEBVTT
 
+NOTE
+Demo track: exercises plain dialogue, multi-line text, screen text,
+sound effects, narration, lyrics and system warnings. Sign-style cues use
+WebVTT cue settings (line, position, align) so they sit away from the
+spoken subtitles.
+
+00:00:01.000 --> 00:00:04.500 line:10% position:50% align:center
+[ DEEP SPACE ARCHIVE · FILE 07 ]
+
 00:00:01.000 --> 00:00:06.000
 At the edge of the world, the light still remembers the way home.
 
 00:00:07.500 --> 00:00:12.500
 She follows the wind into a wasteland no one has reached.
 
+00:00:08.000 --> 00:00:11.500 line:68%,end position:8% align:start
+[ wind rushes across the mic ]
+
 00:00:14.000 --> 00:00:19.000
 Every breath measures the gaps that time left behind.
+
+00:00:15.000 --> 00:00:18.500 line:12% position:92% align:end
+"NAVIGATION SIGNAL RESTORED"
 
 00:00:21.000 --> 00:00:26.500
 Memory is a tide; the shore only appears when it retreats.
 
+00:00:22.000 --> 00:00:25.500 line:22% position:10% align:start
+NARRATOR: She begins to wonder if she is the only survivor.
+
 00:00:28.000 --> 00:00:33.000
-Some leave so they never have to look back.
+Some leave
+so they never have to look back.
+
+00:00:28.500 --> 00:00:32.500 line:66%,end position:92% align:end
+♪ Don't look back — the embers will remember me ♪
 
 00:00:35.000 --> 00:00:40.000
 And some lights wait only for you.
 
+00:00:36.000 --> 00:00:39.000 line:10% position:92% align:end
+— COORDINATES LOCKED —
+
 00:00:42.000 --> 00:00:47.000
 When night falls, the answer is up ahead.
 
+00:00:43.000 --> 00:00:46.000 line:66%,center position:50% align:center
+WARNING: OXYGEN 12% REMAINING
+
 00:00:48.500 --> 00:00:52.000
 This is our moment.
+
+00:00:49.000 --> 00:00:52.000 line:16% position:50% align:center
+YEAR 80 · HOMECOMING

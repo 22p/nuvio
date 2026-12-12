@@ -1,25 +1,56 @@
 WEBVTT
 
+NOTE
+Demo track: exercises plain dialogue, multi-line text, screen text,
+sound effects, narration, lyrics and system warnings. Sign-style cues use
+WebVTT cue settings (line, position, align) so they sit away from the
+spoken subtitles.
+
+00:00:01.000 --> 00:00:04.500 line:10% position:50% align:center
+【 深空档案 · 代号 07 】
+
 00:00:01.000 --> 00:00:06.000
 在世界的尽头，光仍然记得回来的路。
 
 00:00:07.500 --> 00:00:12.500
 她循着风的方向，走进无人抵达的荒原。
 
+00:00:08.000 --> 00:00:11.500 line:68%,end position:8% align:start
+[ 风声掠过麦克风 ]
+
 00:00:14.000 --> 00:00:19.000
 每一次呼吸，都在丈量时间留下的缝隙。
+
+00:00:15.000 --> 00:00:18.500 line:12% position:92% align:end
+「导航信号已恢复」
 
 00:00:21.000 --> 00:00:26.500
 记忆像潮水，退去之后才看见海岸。
 
+00:00:22.000 --> 00:00:25.500 line:22% position:10% align:start
+旁白：她开始怀疑，自己并不是唯一的幸存者。
+
 00:00:28.000 --> 00:00:33.000
-有些人出发，是为了不再回头。
+有些人出发，
+是为了不再回头。
+
+00:00:28.500 --> 00:00:32.500 line:66%,end position:92% align:end
+♪ 别回头，星火会替我记得你 ♪
 
 00:00:35.000 --> 00:00:40.000
 而有些光，只为等你回来。
 
+00:00:36.000 --> 00:00:39.000 line:10% position:92% align:end
+—— 坐标已锁定 ——
+
 00:00:42.000 --> 00:00:47.000
 当夜幕降临，答案就在前方。
 
+00:00:43.000 --> 00:00:46.000 line:66%,center position:50% align:center
+警告：氧气剩余 12%
+
 00:00:48.500 --> 00:00:52.000
 这是属于我们的时刻。
+
+00:00:49.000 --> 00:00:52.000 line:16% position:50% align:center
+第 80 年 · 归航

@@ -156,6 +156,7 @@ export function DetailPage() {
   const isShowLike = isSeries || isSeason || isEpisode
   const tmdbId = item.ProviderIds?.Tmdb
   const imdbId = item.ProviderIds?.Imdb
+  const studios = (item.Studios || []).map((s) => s.Name).filter(Boolean).join(' · ')
   const resume = (item.UserData?.PlaybackPositionTicks || 0) > 0
   const playItem = isShowLike ? nextTarget : item
   const progress = playProgress(item)
@@ -265,6 +266,13 @@ export function DetailPage() {
             <div className="detail-genres">
               {item.Genres.map((g) => (
                 <span key={g}>{g}</span>
+              ))}
+            </div>
+          ) : null}
+          {item.Tags?.length ? (
+            <div className="detail-genres detail-tags">
+              {item.Tags.map((tag) => (
+                <span key={tag}>#{tag}</span>
               ))}
             </div>
           ) : null}
@@ -429,6 +437,9 @@ export function DetailPage() {
                 <Fact label={t("Seasons")} value={String(seasons.length)} />
                 <Fact label={t("Total episodes")} value={String(allEpisodes.length)} />
                 <Fact label={t("Type")} value={t("Series")} />
+                {item.Status ? <Fact label={t("Status")} value={t(item.Status)} /> : null}
+                {item.PremiereDate ? <Fact label={t("First aired")} value={item.PremiereDate.slice(0, 10)} /> : null}
+                {studios ? <Fact label={t("Studio")} value={studios} /> : null}
                 {item.OfficialRating ? <Fact label={t("Rating")} value={item.OfficialRating} /> : null}
                 {tmdbId ? (
                   <Fact label="TMDB" value={tmdbId} href={`https://www.themoviedb.org/tv/${tmdbId}`} />
@@ -466,6 +477,8 @@ export function DetailPage() {
                 )}
                 <Fact label={t("Subtitles")} value={subtitles.length ? t("{0} items", { 0: subtitles.length }) : t("None")} />
                 {item.Size ? <Fact label={t("File size")} value={formatSize(item.Size)} /> : null}
+                {item.PremiereDate ? <Fact label={t("Released")} value={item.PremiereDate.slice(0, 10)} /> : null}
+                {studios ? <Fact label={t("Studio")} value={studios} /> : null}
                 {item.OfficialRating ? <Fact label={t("Rating")} value={item.OfficialRating} /> : null}
                 {tmdbId ? (
                   <Fact label="TMDB" value={tmdbId} href={`https://www.themoviedb.org/movie/${tmdbId}`} />

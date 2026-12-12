@@ -10,9 +10,11 @@ func TestMergeCachedKeepsTMDBData(t *testing.T) {
 	cached := []*model.Item{
 		{
 			ID: "series", Type: model.TypeSeries, Name: "为美好的世界献上祝福！", SortName: "为美好的世界献上祝福！",
-			MetadataSource: "tmdb", MetadataLanguage: "zh-CN", TMDBID: 62715, TMDBVersion: metadataVersion,
+			MetadataSource: "tmdb", MetadataLanguage: "zh-CN", TMDBID: 62715, TVDBID: 12345, TMDBVersion: metadataVersion,
 			Overview: "家里蹲少年转生到异世界。", PosterURL: "poster", BackdropURL: "backdrop",
 			LogoURL: "logo", Rating: 8.1, Year: 2016, Genres: []string{"动画"},
+			Status: "Continuing", Studios: []string{"J.C.Staff"}, Taglines: []string{"异世界生活开始。"},
+			OriginalTitle: "KonoSuba", Countries: []string{"Japan"}, Tags: []string{"isekai", "comedy"},
 			People: []model.Person{{Name: "福岛润", Role: "和真"}},
 		},
 		{
@@ -40,6 +42,12 @@ func TestMergeCachedKeepsTMDBData(t *testing.T) {
 	}
 	if series.Overview == "" || len(series.Genres) != 1 || len(series.People) != 1 {
 		t.Fatalf("series details: %+v", series)
+	}
+	if series.TVDBID != 12345 || series.Status != "Continuing" || len(series.Studios) != 1 || len(series.Taglines) != 1 {
+		t.Fatalf("series extra metadata: %+v", series)
+	}
+	if series.OriginalTitle != "KonoSuba" || len(series.Countries) != 1 || len(series.Tags) != 2 {
+		t.Fatalf("series origin metadata: %+v", series)
 	}
 	if episode.Name != "这个家里蹲和异世界！" || episode.Overview == "" || episode.ThumbURL != "still" || episode.MetadataLanguage != "zh-CN" {
 		t.Fatalf("episode metadata: %+v", episode)
