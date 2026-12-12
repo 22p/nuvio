@@ -1,0 +1,27 @@
+name: GHCR retention
+
+on:
+  schedule:
+    - cron: '23 4 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  prune:
+    name: Prune dev images
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep the 10 newest dev images, delete the rest after 14 days
+        uses: snok/container-retention-policy@v3.1.0
+        with:
+          account: user
+          token: ${{ secrets.GHCR_PAT || secrets.GITHUB_TOKEN }}
+          image-names: nuvio
+          image-tags: "dev*"
+          tag-selection: both
+          cut-off: 14d
+          keep-n-most-recent: 10
+          dry-run: false
