@@ -1368,6 +1368,32 @@ func (s *Store) ResumableIDs(userID string) []string {
 	return out
 }
 
+// RecentPlayedIDs returns watched item ids, most recently played first.
+func (s *Store) RecentPlayedIDs(userID string, limit int) []string {
+	out := []string{}
+	if limit <= 0 {
+		return out
+	}
+	rows, err := s.db.Query(`SELECT item_id FROM user_items
+		WHERE user_id = ? AND played = 1
+		ORDER BY last_played DESC
+		LIMIT ?`, userID, limit)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		log.Printf("Store: list recent played ids: %v", err)
+	}
+	return out
+}
+
 // PlayedIDs returns every watched item id for a user.
 func (s *Store) PlayedIDs(userID string) map[string]bool {
 	out := map[string]bool{}

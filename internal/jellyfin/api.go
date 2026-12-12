@@ -1483,40 +1483,101 @@ func (a *API) handleSimilar(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 {
 		limit = 12
 	}
-	all, _ := a.Catalog.Query(catalog.Query{ParentID: it.LibraryID, Recursive: true, Limit: 500}, nil)
+	if limit > 50 {
+		limit = 50
+	}
+
+	// Genre overlap is a cheap fallback for items that have no embedding yet.
 	genre := map[string]bool{}
 	for _, g := range it.Genres {
 		genre[g] = true
 	}
-	type scored struct {
-		it    *model.Item
-		score int
-	}
-	var list []scored
+	scores := map[string]float64{}
+	all, _ := a.Catalog.Query(catalog.Query{ParentID: it.LibraryID, Recursive: true, Limit: 500}, nil)
 	for _, cand := range all {
-		if cand.ID == it.ID || (cand.Type != model.TypeMovie && cand.Type != model.TypeSeries) {
+		if !similarCandidate(it, cand) {
 			continue
 		}
-		score := 0
+		overlap := 0
 		for _, g := range cand.Genres {
 			if genre[g] {
-				score++
+				overlap++
 			}
 		}
-		if score > 0 {
-			list = append(list, scored{cand, score})
+		if overlap == 0 {
+			continue
+		}
+		basis := len(it.Genres)
+		if len(cand.Genres) > basis {
+			basis = len(cand.Genres)
+		}
+		if basis == 0 {
+			basis = 1
+		}
+		scores[cand.ID] = 0.35 * float64(overlap) / float64(basis)
+	}
+
+	// Semantic neighbours dominate when embeddings are available. Episodes
+	// borrow their series vector because episode embeddings describe an
+	// individual episode, not the show as a whole.
+	st := a.Store.Settings()
+	if st.AISearchEnabled && a.Vectors != nil && a.Vectors.Count() > 0 && a.Vectors.Model() == st.AIEmbeddingModel {
+		vec, ok := a.Vectors.Vector(it.ID)
+		if !ok && it.SeriesID != "" {
+			vec, ok = a.Vectors.Vector(it.SeriesID)
+		}
+		if ok {
+			hits := a.Vectors.Search(vec, limit*8, func(id string) bool {
+				if id == it.ID || id == it.SeriesID || id == it.SeasonID {
+					return false
+				}
+				cand, ok := a.Catalog.Get(id)
+				return ok && similarCandidate(it, cand) && canSeeItem(u, cand)
+			})
+			for _, hit := range hits {
+				if hit.Score <= 0.15 {
+					continue
+				}
+				scores[hit.ID] += 0.65 * float64(hit.Score)
+			}
 		}
 	}
-	sort.SliceStable(list, func(i, j int) bool { return list[i].score > list[j].score })
-	if len(list) > limit {
-		list = list[:limit]
+
+	ids := make([]string, 0, len(scores))
+	for id := range scores {
+		ids = append(ids, id)
+	}
+	sort.SliceStable(ids, func(i, j int) bool {
+		if scores[ids[i]] != scores[ids[j]] {
+			return scores[ids[i]] > scores[ids[j]]
+		}
+		return ids[i] < ids[j]
+	})
+	if len(ids) > limit {
+		ids = ids[:limit]
 	}
 	uv := a.userState(u, true)
-	out := make([]itemDTO, 0, len(list))
-	for _, s := range list {
-		out = append(out, a.buildItem(s.it, uv, false, ""))
+	out := make([]itemDTO, 0, len(ids))
+	for _, id := range ids {
+		cand, ok := a.Catalog.Get(id)
+		if !ok || !canSeeItem(u, cand) {
+			continue
+		}
+		out = append(out, a.buildItem(cand, uv, false, ""))
 	}
 	writeJSON(w, 200, queryResult{Items: out, TotalRecordCount: len(out), StartIndex: 0})
+}
+
+// similarCandidate reports whether cand is a meaningful recommendation for
+// src: a different movie or series that the user is allowed to see.
+func similarCandidate(src, cand *model.Item) bool {
+	if src == nil || cand == nil || cand.ID == src.ID {
+		return false
+	}
+	if cand.LibraryID != src.LibraryID {
+		return false
+	}
+	return cand.Type == model.TypeMovie || cand.Type == model.TypeSeries
 }
 
 // Shows -------------------------------------------------------------------

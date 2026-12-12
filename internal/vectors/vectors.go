@@ -176,6 +176,39 @@ func (s *Store) Get(id string) (Entry, bool) {
 	return e, true
 }
 
+// Vector returns the stored embedding for one item. Vectors are unit length;
+// int8 rows are dequantized to float32. The result is a copy the caller may
+// modify.
+func (s *Store) Vector(id string) ([]float32, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.dims <= 0 {
+		return nil, false
+	}
+	var blob []byte
+	if err := s.db.QueryRow("SELECT embedding FROM "+vecTable(s.format, s.dims)+" WHERE item_id = ?", id).Scan(&blob); err != nil {
+		return nil, false
+	}
+	out := make([]float32, s.dims)
+	if s.format == "int8" {
+		if len(blob) != s.dims {
+			return nil, false
+		}
+		for i, b := range blob {
+			out[i] = float32(int8(b)) / 127
+		}
+	} else {
+		if len(blob) != s.dims*4 {
+			return nil, false
+		}
+		for i := range out {
+			out[i] = math.Float32frombits(binary.LittleEndian.Uint32(blob[i*4:]))
+		}
+	}
+	normalize(out)
+	return out, true
+}
+
 // Put stores a normalized vector, replacing any previous value.
 func (s *Store) Put(id, model, format, lang, hash string, vec []float32) error {
 	if id == "" || len(vec) == 0 {

@@ -185,6 +185,7 @@ export const koKR: Record<string, string> = {
   'Direct play at source quality': '원본 화질로 직접 재생',
   'Sort': '정렬',
   'Next up': '다음에 볼 콘텐츠',
+  'For you': '당신을 위한 추천',
   'API version': 'API 버전',
   'Recommended {0}': '추천 {0}',
   'Improves readability on busy backgrounds.': '복잡한 배경에서도 읽기 쉽게 합니다.',

@@ -185,6 +185,7 @@ export const zhTW: Record<string, string> = {
   'Direct play at source quality': '按原片直連',
   'Sort': '排序',
   'Next up': '接下來',
+  'For you': '為你推薦',
   'API version': '接口版本',
   'Recommended {0}': '推薦 {0}',
   'Improves readability on busy backgrounds.': '提高復雜背景下的可讀性。',

@@ -428,6 +428,11 @@ export const generateAILists = () =>
 export const getAILists = (userId: string) =>
   api<Array<{ title: string; items: JFItem[] }>>(`/Items/AI/Lists?userId=${userId}`)
 
+export const getRecommendations = (userId: string, limit = 18) =>
+  api<QueryResult<JFItem>>(
+    `/Items/Recommendations?userId=${encodeURIComponent(userId)}&limit=${limit}`,
+  )
+
 export const translateSubtitle = (itemId: string, index: number, language: string) =>
   api<{ index: number; language: string; title: string; deliveryUrl: string }>(
     `/Items/${itemId}/Subtitles/${index}/Translate?language=${encodeURIComponent(language)}`,

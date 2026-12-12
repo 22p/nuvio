@@ -185,6 +185,7 @@ export const zhCN: Record<string, string> = {
   'Direct play at source quality': '按原片直连',
   'Sort': '排序',
   'Next up': '接下来',
+  'For you': '为你推荐',
   'API version': '接口版本',
   'Recommended {0}': '推荐 {0}',
   'Improves readability on busy backgrounds.': '提高复杂背景下的可读性。',

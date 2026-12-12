@@ -1,7 +1,7 @@
 import { t } from '../lib/i18n'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { getAILists, getLatest, getNextUp, getResume } from '../lib/api'
+import { getAILists, getLatest, getNextUp, getRecommendations, getResume } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import type { JFItem } from '../lib/types'
 import { useViews, useViewsLoading } from '../components/Layout'
@@ -16,6 +16,7 @@ export function HomePage() {
   const [nextUp, setNextUp] = useState<JFItem[]>([])
   const [latestByView, setLatestByView] = useState<Record<string, JFItem[]>>({})
   const [aiLists, setAILists] = useState<Array<{ title: string; items: JFItem[] }>>([])
+  const [recommended, setRecommended] = useState<JFItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -63,6 +64,20 @@ export function HomePage() {
     getAILists(session.user.Id)
       .then((lists) => {
         if (alive) setAILists((lists || []).filter((l) => (l.items?.length || 0) >= 2))
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [session])
+
+  useEffect(() => {
+    if (!session) return
+    let alive = true
+    setRecommended([])
+    getRecommendations(session.user.Id, 18)
+      .then((res) => {
+        if (alive) setRecommended(res.Items || [])
       })
       .catch(() => {})
     return () => {
@@ -121,6 +136,7 @@ export function HomePage() {
             {resume.length > 0 && (
               <MediaRow title={t("Continue watching")} items={resume} variant="continue" />
             )}
+            {recommended.length > 0 && <MediaRow title={t("For you")} items={recommended} />}
             {nextUp.length > 0 && <MediaRow title={t("Next up")} items={nextUp} variant="wide" />}
             {latestMovies.length > 0 && (
               <MediaRow

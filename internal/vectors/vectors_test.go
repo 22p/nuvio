@@ -50,6 +50,17 @@ func TestStorePutSearchAndPrune(t *testing.T) {
 	if _, ok := s.Get("b"); ok {
 		t.Fatal("pruned entry still present")
 	}
+	vec, ok := s.Vector("a")
+	if !ok || len(vec) != 2 {
+		t.Fatalf("vector = %v, ok = %v", vec, ok)
+	}
+	// "a" is [2, 0] normalized to [1, 0].
+	if vec[0] < 0.99 || vec[1] > 0.01 {
+		t.Fatalf("vector a = %v", vec)
+	}
+	if _, ok := s.Vector("b"); ok {
+		t.Fatal("pruned entry still has a vector")
+	}
 }
 
 func TestDocumentIncludesEpisodes(t *testing.T) {
@@ -89,5 +100,9 @@ func TestStoreInt8Format(t *testing.T) {
 	var n int
 	if err := s.db.QueryRow(`SELECT count(*) FROM vec_items_int8_2`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("int8 vec table rows = %d, err=%v", n, err)
+	}
+	vec, ok := s.Vector("a")
+	if !ok || len(vec) != 2 || vec[0] < 0.99 || vec[1] > 0.01 {
+		t.Fatalf("int8 vector = %v, ok = %v", vec, ok)
 	}
 }

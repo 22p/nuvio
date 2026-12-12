@@ -185,6 +185,7 @@ export const jaJP: Record<string, string> = {
   'Direct play at source quality': '元の品質で直接再生',
   'Sort': '並び順',
   'Next up': '次に観る',
+  'For you': 'あなたへのおすすめ',
   'API version': 'APIバージョン',
   'Recommended {0}': 'おすすめ {0}',
   'Improves readability on busy backgrounds.': '複雑な背景でも読みやすくします。',
