@@ -119,7 +119,7 @@ var (
 	episodeRe2  = regexp.MustCompile(`(?i)(?:^|[^0-9])(\d{1,2})x(\d{1,2})(?:[^0-9]|$)`)
 	seasonDirRe = regexp.MustCompile(`(?i)^(?:season|series|s)[ ._-]*0*(\d{1,3})$`)
 	cnSeasonRe  = regexp.MustCompile(`^(?:第)?([0-9零〇一二两三四五六七八九十百]{1,3})[季部篇]$`)
-	specialsRe  = regexp.MustCompile(`(?i)^(?:specials?|extras?|bonus|ova|oad|sp|sps|ncop|nced|pv)$`)
+	specialsRe  = regexp.MustCompile(`(?i)^specials$`)
 	yearRe      = regexp.MustCompile(`(?:\(|\[|\.|\s)((?:19|20)\d{2})(?:\)|\]|\.|\s|$)`)
 	bracketRe   = regexp.MustCompile(`[\[\(\{][^\]\)\}]*[\]\)\}]`)
 	tokenRe     = regexp.MustCompile(`(?i)\b(2160p|1080p|720p|576p|480p|uhd|bluray|blu-ray|brrip|bdrip|webrip|web-dl|webdl|hdtv|dvdrip|remux|x264|x265|h264|h265|hevc|avc|10bit|8bit|hdr|dv|dolby|vision|atmos|dts(?:-hd)?|truehd|aac|ac3|eac3|ddp?5[ .]1|proper|repack|extended|unrated|remastered|multi|dual|sub|eng|chi|chs|cht|big5|jpn)\b`)

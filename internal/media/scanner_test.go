@@ -174,14 +174,14 @@ func TestScanReadsPerEpisodeArtwork(t *testing.T) {
 	}
 }
 
-// Unrecognised season folders ("第一季", "SPs", "Disc 1") belong to their show
-// instead of becoming separate top-level series.
+// Unrecognised season folders ("第一季", "Disc 1") belong to their show instead
+// of becoming separate top-level series; specials folders become season 0.
 func TestScanKeepsNonStandardSubfoldersInSeries(t *testing.T) {
 	root := t.TempDir()
 	show := filepath.Join(root, "Konosuba")
 	writeTestFile(t, filepath.Join(show, "第一季", "Konosuba 01.mkv"), "")
 	writeTestFile(t, filepath.Join(show, "第二季", "Konosuba 01.mkv"), "")
-	writeTestFile(t, filepath.Join(show, "SPs", "Konosuba SP1.mkv"), "")
+	writeTestFile(t, filepath.Join(show, "Specials", "Konosuba SP1.mkv"), "")
 
 	lib := &model.Library{ID: "lib", Type: model.LibraryShows, Paths: []string{root}}
 	items, err := (&Scanner{}).Scan(context.Background(), lib)
@@ -210,6 +210,78 @@ func TestScanKeepsNonStandardSubfoldersInSeries(t *testing.T) {
 	}
 	if _, ok := seasons[0]; !ok {
 		t.Fatalf("missing specials season: %v", seasons)
+	}
+}
+
+// Jellyfin only treats "Specials" as the season 0 folder. Anime-style marker
+// folders such as OVA, SP or NCOP stay ordinary subfolders of the series.
+func TestScanOnlySpecialsFolderIsSeasonZero(t *testing.T) {
+	names := []string{
+		"Specials", "Special", "Extras", "Bonus", "OVA", "OAD",
+		"SP", "SPs", "NCOP", "NCED", "PV",
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			show := filepath.Join(root, "Show Name")
+			writeTestFile(t, filepath.Join(show, name, "Show Name 01.mkv"), "")
+
+			lib := &model.Library{ID: "lib", Type: model.LibraryShows, Paths: []string{root}}
+			items, err := (&Scanner{}).Scan(context.Background(), lib)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			seasonZero := false
+			for _, it := range items {
+				if it.Type == model.TypeEpisode && it.SeasonNumber == 0 {
+					seasonZero = true
+				}
+			}
+			if name == "Specials" {
+				if !seasonZero {
+					t.Fatalf("Specials did not produce season 0: %+v", items)
+				}
+				return
+			}
+			if seasonZero {
+				t.Fatalf("%s produced season 0: %+v", name, items)
+			}
+		})
+	}
+}
+
+// Specials becomes season 0 beside a regular season; Extras and season-level
+// extras stay extras for the series.
+func TestScanSpecialsFolderBesideRegularSeason(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "Show Name")
+	writeTestFile(t, filepath.Join(show, "Season 01", "Show Name S01E01.mkv"), "")
+	writeTestFile(t, filepath.Join(show, "Specials", "Show Name SP1.mkv"), "")
+	writeTestFile(t, filepath.Join(show, "Extras", "Behind The Scenes.mkv"), "")
+	writeTestFile(t, filepath.Join(show, "Season 01", "extras", "Tokuten 01.mkv"), "")
+
+	lib := &model.Library{ID: "lib", Type: model.LibraryShows, Paths: []string{root}}
+	items, err := (&Scanner{}).Scan(context.Background(), lib)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	episodes := map[int]int{}
+	extras := 0
+	for _, it := range items {
+		switch it.Type {
+		case model.TypeEpisode:
+			episodes[it.SeasonNumber]++
+		case model.TypeVideo:
+			extras++
+		}
+	}
+	if episodes[0] != 1 || episodes[1] != 1 {
+		t.Fatalf("episodes by season = %v, want season 0 and 1", episodes)
+	}
+	if extras != 2 {
+		t.Fatalf("extras = %d, want Extras and Season 01/extras", extras)
 	}
 }
 
