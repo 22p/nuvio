@@ -19,6 +19,7 @@ import {
   getItem,
   getPlaybackInfo,
   getToken,
+  imageUrl,
   setPlayed,
   translateSubtitle,
 } from '../lib/api'
@@ -1022,6 +1023,40 @@ export function PlayerPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Show what is playing in the tab title and the OS media controls instead of
+  // leaving the app name in place for the whole session.
+  useEffect(() => {
+    if (!item) return
+    const episode = item.Type === 'Episode'
+    const code = episode ? episodeCode(item.ParentIndexNumber, item.IndexNumber) : ''
+    const label = episode
+      ? [item.SeriesName, code, item.Name].filter(Boolean).join(' - ')
+      : item.Name + (item.ProductionYear ? ` (${item.ProductionYear})` : '')
+
+    document.title = label || 'Nuvio'
+    if ('mediaSession' in navigator && typeof MediaMetadata !== 'undefined') {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: item.Name,
+        artist: episode
+          ? [item.SeriesName, code].filter(Boolean).join(' · ')
+          : item.ProductionYear
+            ? String(item.ProductionYear)
+            : undefined,
+        artwork: item.ImageTags?.Primary
+          ? [{
+              src: new URL(imageUrl(item.Id, 'Primary', 600, item.ImageTags.Primary), window.location.origin).href,
+              type: 'image/jpeg',
+            }]
+          : [],
+      })
+    }
+
+    return () => {
+      document.title = 'Nuvio'
+      if ('mediaSession' in navigator) navigator.mediaSession.metadata = null
+    }
+  }, [item])
 
   // Next episode lookup.
   useEffect(() => {
